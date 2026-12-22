@@ -8,7 +8,9 @@ internal sealed class LinkAudio2D
     private AudioSource current, previous;
     private float fade = 1f;
     private const float FadeSeconds = 0.85f;
-    private readonly AudioSource[] actionSources;
+    private static readonly string[] Actions = { "Head", "Arm", "Leg", "Split" };
+    private readonly AudioSource[] actionSources = new AudioSource[Actions.Length];
+    private readonly AudioClip[,] actionClips = new AudioClip[Tracks.Length, Actions.Length];
 
     public LinkAudio2D(Transform root, Object context, float musicVolume)
     {
@@ -18,24 +20,32 @@ internal sealed class LinkAudio2D
             if (!clips[i])
                 Debug.LogWarning("Missing LinkSounds/" + Tracks[i], context);
         }
-        current = MusicChannel(root);
-        previous = MusicChannel(root);
+        current = CreateChannel(root, true);
+        previous = CreateChannel(root, true);
         current.volume = musicVolume;
-        actionSources = new[]
+        for (int action = 0; action < Actions.Length; action++)
         {
-            CreateSound(root, context, "Head", false),
-            CreateSound(root, context, "Arm", false),
-            CreateSound(root, context, "Leg", false),
-            CreateSound(root, context, "Split", false)
-        };
+            actionSources[action] = CreateChannel(root, false);
+            for (int style = 0; style < Tracks.Length; style++)
+            {
+                string name = ((LinkStyleKind)style).ToString() + Actions[action];
+                var clip = Resources.Load<AudioClip>("LinkSounds/" + name);
+                if (!clip)
+                {
+                    Debug.LogWarning("Missing LinkSounds/" + name, context);
+                    clip = Resources.Load<AudioClip>("LinkSounds/" + Actions[action]);
+                }
+                actionClips[style, action] = clip;
+            }
+        }
     }
 
-    private static AudioSource MusicChannel(Transform root)
+    private static AudioSource CreateChannel(Transform root, bool loop)
     {
         var source = root.gameObject.AddComponent<AudioSource>();
         source.playOnAwake = false;
         source.spatialBlend = 0f;
-        source.loop = true;
+        source.loop = loop;
         source.volume = 0f;
         return source;
     }
@@ -76,35 +86,24 @@ internal sealed class LinkAudio2D
         }
     }
 
-    public void PlayAction(int index, bool alternate, float actionVolume)
+    public void PlayAction(LinkStyleKind style, int index, bool alternate, float actionVolume)
     {
-        if (actionSources == null || index < 0 || index >= actionSources.Length)
+        if (index < 0 || index >= actionSources.Length)
             return;
         AudioSource source = actionSources[index];
-        if (!source || !source.clip)
+        var clip = actionClips[(int)style, index];
+        if (!source || !clip)
             return;
         source.pitch = alternate ? 1.035f : 1f;
         source.volume = actionVolume;
-        source.PlayOneShot(source.clip);
+        source.PlayOneShot(clip);
     }
 
-    public void PlayThrow(LinkPart part, float actionVolume)
+    public void PlayThrow(LinkStyleKind style, LinkPart part, float actionVolume)
     {
         bool arm = part == LinkPart.LeftArm || part == LinkPart.RightArm;
-        PlayAction(part == LinkPart.Head ? 0 : arm ? 1 : 2,
+        PlayAction(style, part == LinkPart.Head ? 0 : arm ? 1 : 2,
             part == LinkPart.RightArm || part == LinkPart.RightLeg,
             actionVolume);
-    }
-
-    private static AudioSource CreateSound(Transform root, Object context, string clipName, bool loop)
-    {
-        AudioSource source = root.gameObject.AddComponent<AudioSource>();
-        source.playOnAwake = false;
-        source.spatialBlend = 0f;
-        source.loop = loop;
-        source.clip = Resources.Load<AudioClip>("LinkSounds/" + clipName);
-        if (!source.clip)
-            Debug.LogWarning("Missing LinkSounds/" + clipName, context);
-        return source;
     }
 }

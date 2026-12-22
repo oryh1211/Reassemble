@@ -189,13 +189,14 @@ public sealed class LinkPlayer2D : MonoBehaviour
         return true;
     }
 
-    private void Update()
-    {
-        bool inLevel = flow.Page == LinkPage.Play || flow.Page == LinkPage.Pause;
-        var musicStyle = inLevel && demoLevel
+    private LinkStyleKind AudioStyle =>
+        demoLevel && (flow.Page == LinkPage.Play || flow.Page == LinkPage.Pause)
             ? LinkStylePlate.ForTheme(demoLevel.ArtTheme).Kind
             : LinkStyleKind.Print;
-        sound?.UpdateMusic(musicStyle, musicVolume);
+
+    private void Update()
+    {
+        sound?.UpdateMusic(AudioStyle, musicVolume);
         if (demoLevel && flow.ReadMenus(inputSource.ReadMenu())) return;
         if (flow.IsPlaying && InMapAttempt) levelAttemptSeconds += Time.deltaTime;
         input = inputSource.ReadPlay();
@@ -283,7 +284,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         {
             if (bodies.IsSplit)
             {
-                sound?.PlayAction(3, bodies.Form == LinkForm.Vertical, actionVolume);
+                sound?.PlayAction(AudioStyle, 3, bodies.Form == LinkForm.Vertical, actionVolume);
                 ui.OnSplit(bodies.Form);
                 ui.SpawnSplitSfx(bodies.Body(0).position, bodies.Form);
             }
@@ -304,7 +305,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
             if (tethers.Throw(part, direction, isHead ? throwSpeed : limbThrowSpeed,
                 isHead && demoLevel && demoLevel.HeadRoute ? 12f : Mechanisms?.Length(isHead, isHead ? headRopeLength : limbRopeLength) ?? (isHead ? headRopeLength : limbRopeLength)))
             {
-                sound?.PlayThrow(part, actionVolume);
+                sound?.PlayThrow(AudioStyle, part, actionVolume);
                 ui.OnThrown(part);
                 ui.SpawnThrowSfx(part, origin, direction, ownerIndex);
             }
