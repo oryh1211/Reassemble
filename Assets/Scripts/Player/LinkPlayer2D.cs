@@ -119,9 +119,10 @@ public sealed class LinkPlayer2D : MonoBehaviour
         sound = new LinkAudio2D(runtimeRoot, this, musicVolume);
         flow = new LinkGameFlow(
             EnterLevel,
-            () => { input = default; ClearActions(); },
+            () => { input = default; ClearActions(); cameraRig?.ClearImpact(); },
             () =>
             {
+                cameraRig?.ClearImpact();
 #if UNITY_EDITOR
                 StopRouteTesting();
 #endif
@@ -290,6 +291,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
             else
             {
                 ui.SpawnJoinSfx(bodies.Body(0).position);
+                cameraRig?.TriggerImpact(bodies.Body(0).position);
             }
         }
         if (!formChanged && queuedPart.HasValue)
@@ -347,7 +349,10 @@ public sealed class LinkPlayer2D : MonoBehaviour
         if (demoLevel.Prologue.IsAssembling && input.Reel)
             ReelParts();
         bool reel = input.Reel;
+        bool wasAssembling = demoLevel.Prologue.IsAssembling;
         demoLevel.Prologue.StepAssembly(JoinedCount, ref reel);
+        if (wasAssembling && !demoLevel.Prologue.IsAssembling)
+            cameraRig?.TriggerImpact(bodies.Body(0).position);
         input.Reel = reel;
         ClearActions();
     }
@@ -378,6 +383,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
 
     private void ResetPlayer(bool fresh = true)
     {
+        cameraRig?.ClearImpact();
         levelAttemptSeconds = 0f;
         mapSignalsEnabled = false;
         ui.ClearQuip();

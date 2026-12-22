@@ -5,6 +5,8 @@ internal sealed class LinkSplitCamera2D
     private static readonly Rect Full = new Rect(0f, 0f, 1f, 1f);
     private readonly Camera primary;
     private readonly Camera secondary;
+    private readonly LinkPrintPass primaryPass, secondaryPass;
+    private readonly bool ownsPrimaryPass;
     private readonly bool follow;
     private readonly float duration;
     private readonly float viewSize;
@@ -36,7 +38,16 @@ internal sealed class LinkSplitCamera2D
             primary = NewCamera("Link Camera A", root);
             ownsPrimary = true;
         }
-        if (primary == null || !follow)
+        if (primary == null)
+            return;
+
+        primaryPass = primary.GetComponent<LinkPrintPass>();
+        if (!primaryPass)
+        {
+            primaryPass = primary.gameObject.AddComponent<LinkPrintPass>();
+            ownsPrimaryPass = true;
+        }
+        if (!follow)
             return;
 
         initialRect = primary.rect;
@@ -63,7 +74,15 @@ internal sealed class LinkSplitCamera2D
         secondary.CopyFrom(primary);
         secondary.depth = primary.depth + 1f;
         secondary.enabled = false;
+        secondaryPass = secondary.gameObject.AddComponent<LinkPrintPass>();
     }
+
+    internal void TriggerImpact(Vector2 worldPos)
+    {
+        if (primary != null) LinkPrintPass.TriggerImpact(primary, worldPos);
+    }
+
+    internal void ClearImpact() => LinkPrintPass.ClearImpact();
 
     private static readonly Color[] skies = {
         new Color32(203,234,255,255), new Color32(195,244,227,255),
@@ -389,6 +408,9 @@ internal sealed class LinkSplitCamera2D
 
     public void Restore()
     {
+        LinkPrintPass.ClearImpact();
+        if (ownsPrimaryPass && primaryPass != null) Object.Destroy(primaryPass);
+        if (secondaryPass != null) Object.Destroy(secondaryPass);
         if (!follow || primary == null || ownsPrimary)
             return;
         primary.rect = initialRect;

@@ -79,6 +79,7 @@ internal sealed class LinkGameFlow
         else if (Page == LinkPage.Pause)
         {
             if (Cursor == 0) ChangePage(LinkPage.Play);
+            else if (Cursor == 1) LinkPrintPass.CycleQuality();
             else
             {
                 onExitToTitle?.Invoke();
@@ -94,7 +95,7 @@ internal sealed class LinkGameFlow
             return onPlayMenuInput != null && onPlayMenuInput(menu);
 
         bool grid = Page == LinkPage.Select;
-        int count = grid ? LinkUI.Slots + 1 : 2;
+        int count = grid ? LinkUI.Slots + 1 : Page == LinkPage.Pause ? 3 : 2;
         if (grid && menu.PageDelta != 0)
         {
             Flip(menu.PageDelta);

@@ -34,7 +34,7 @@ internal static class LinkTextCatalog
 
     internal static string MenuButtonLabel(LinkPage page, int index)
     {
-        if (page == LinkPage.Pause) return index == 0 ? "继续" : "退出到标题";
+        if (page == LinkPage.Pause) return index == 0 ? "继续" : index == 1 ? LinkPrintPass.QualityLabel : "退出到标题";
         if (page == LinkPage.Select)
             return index == LinkUI.PrevPageSlot ? "上一页  PgUp"
                 : index == LinkUI.NextPageSlot ? "下一页  PgDn"
