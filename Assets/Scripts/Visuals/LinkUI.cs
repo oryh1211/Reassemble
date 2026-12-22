@@ -45,6 +45,9 @@ internal sealed partial class LinkUI
         float signalFade, bool signalsActive, bool signalHovered) =>
         hud.Draw(selected, outNow, splitView, level, joinedCount, signalFade, signalsActive, signalHovered);
 
+    internal void DrawClearSpread(LinkDemoLevel2D level, float completeAge) =>
+        hud.DrawClearSpread(level, sfx, completeAge);
+
     internal static int HitMenu(LinkPage page, Vector2 mouse) => LinkMenuRenderer.HitMenu(page, mouse);
 
     internal void DrawMenu(LinkPage page, int cursor, LinkDemoLevel2D level) =>

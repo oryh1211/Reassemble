@@ -6,6 +6,14 @@ internal sealed class LinkHudRenderer
     private readonly LinkUIStyle style;
     private readonly LinkQuipController quips;
     private readonly GUIContent textContent = new GUIContent();
+    private string cachedSpreadTitle;
+    private string[] cachedSpreadChars = System.Array.Empty<string>();
+    private string cachedClearHint;
+    private string cachedClearMessage;
+    private int cachedClearBadgeIndex = int.MinValue;
+    private string cachedClearBadgeLabel;
+
+    private static readonly float[] SpreadTileAngles = { -5.5f, 3.2f, -2.8f, 4.4f, -4.0f, 2.6f };
 
     internal LinkHudRenderer(LinkUIStyle style, LinkQuipController quips)
     {
@@ -192,5 +200,296 @@ internal sealed class LinkHudRenderer
         float ry = banner.y - gap * 0.7f;
         GUI.DrawTexture(new Rect(rx - leg, ry, leg, t), Texture2D.whiteTexture);
         GUI.DrawTexture(new Rect(rx - t, ry, t, leg), Texture2D.whiteTexture);
+    }
+
+    internal void DrawClearSpread(LinkDemoLevel2D level, LinkOnomatopoeia sfx, float completeAge)
+    {
+        if (Event.current.type != EventType.Repaint || !level || level.IsPrologue || !level.Complete)
+            return;
+
+        style.InitLettering();
+        GUIStyle label = style.Label;
+        Color oldColor = GUI.color;
+        Matrix4x4 oldMatrix = GUI.matrix;
+        FontStyle oldFontStyle = label.fontStyle;
+        int oldFontSize = label.fontSize;
+
+        try
+        {
+            float scale = LinkUIStyle.HudScale;
+            float sw = Screen.width;
+            float sh = Screen.height;
+            float qAge = Mathf.Floor(Mathf.Max(0f, completeAge) * 12f) / 12f;
+            int stepIndex = Mathf.FloorToInt(Mathf.Max(0f, completeAge) * 12f);
+
+            LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
+            Color ink = plate.Ink;
+            Color paper = plate.Paper;
+            Color accent = plate.Accent;
+
+            float frameT = Mathf.Clamp01((qAge + 0.045f) / 0.17f);
+            float frameAlpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((qAge + 0.06f) / 0.12f));
+
+            // 1. Subtle radial manga speed-lines along screen edges (skipped in Safe / Off modes).
+            if (LinkPrintPass.Quality == LinkPrintQuality.Full)
+                DrawSpreadSpeedLines(sw, sh, scale, stepIndex, ink, frameAlpha * 0.24f);
+
+            // 2. Center book-spine crease shadow for authentic double-page manga spread feel.
+            DrawBookSpineCrease(sw, sh, scale, ink, paper, frameAlpha);
+
+            // 3. Thickened 3-layer Ink — Paper — Ink outer comic spread border slamming in.
+            float slamOvershoot = frameT < 0.72f
+                ? Mathf.Lerp(1.65f, 0.90f, frameT / 0.72f)
+                : Mathf.Lerp(0.90f, 1.0f, (frameT - 0.72f) / 0.28f);
+            float outerW = Mathf.Max(6f, 13f * scale * slamOvershoot);
+            float gutterW = Mathf.Max(3f, 6f * scale);
+            float innerW = Mathf.Max(2f, 3.8f * scale);
+            DrawFrameBand(sw, sh, 0f, outerW, LinkPalette.WithAlpha(ink, frameAlpha));
+            DrawFrameBand(sw, sh, outerW, gutterW, LinkPalette.WithAlpha(paper, frameAlpha));
+            DrawFrameBand(sw, sh, outerW + gutterW, innerW, LinkPalette.WithAlpha(ink, frameAlpha));
+
+            // Top-left spread issue tab (accent cut-paper tag).
+            float inset = outerW + gutterW + innerW + 10f * scale;
+            Rect tagRect = new Rect(inset, inset, 146f * scale, 34f * scale);
+            GUI.color = LinkPalette.WithAlpha(ink, frameAlpha);
+            GUI.DrawTexture(new Rect(tagRect.x + 4f * scale, tagRect.y + 4f * scale, tagRect.width, tagRect.height), style.Shard);
+            GUI.color = LinkPalette.WithAlpha(accent, frameAlpha);
+            GUI.DrawTexture(tagRect, style.Shard);
+            label.fontStyle = FontStyle.Bold;
+            label.fontSize = Mathf.Max(1, Mathf.RoundToInt(17f * scale));
+            GUI.color = LinkPalette.WithAlpha(paper, frameAlpha);
+            textContent.text = ResolveClearBadge(level);
+            float tagMeasured = label.CalcSize(textContent).x;
+            if (tagMeasured > tagRect.width - 14f * scale)
+                label.fontSize = Mathf.Max(1, Mathf.FloorToInt(label.fontSize * (tagRect.width - 14f * scale) / tagMeasured));
+            GUI.Label(tagRect, textContent, label);
+
+            // 4. Pure monochrome B&W "ドンッ!!" kakimoji punch at upper-center.
+            if (sfx != null && qAge >= 0.06f)
+            {
+                float wordAge = qAge - 0.06f;
+                float pop = wordAge < 0.08f
+                    ? Mathf.Lerp(0.55f, 1.24f, wordAge / 0.08f)
+                    : wordAge < 0.16f
+                        ? Mathf.Lerp(1.24f, 1.0f, (wordAge - 0.08f) / 0.08f)
+                        : 1.0f;
+                Vector2 wordPos = new Vector2(sw * 0.50f, sh * 0.19f);
+                sfx.DrawSpreadWord(style, wordPos, 74f * scale * pop, 1f);
+            }
+
+            // 5. Staggered cut-paper chapter title character tiles slapping in at 12fps.
+            if (qAge >= 0.14f)
+            {
+                EnsureSpreadTitleCache(level.Title);
+                int count = cachedSpreadChars.Length;
+                if (count > 0)
+                {
+                    float tileSize = 62f * scale;
+                    float gap = 10f * scale;
+                    float rowW = count * tileSize + (count - 1) * gap;
+                    float maxRowW = sw - (inset * 2f + 36f * scale);
+                    if (rowW > maxRowW && rowW > 1f)
+                    {
+                        float fit = maxRowW / rowW;
+                        tileSize *= fit;
+                        gap *= fit;
+                        rowW = maxRowW;
+                    }
+                    float startX = (sw - rowW) * 0.5f;
+                    float rowY = sh * 0.34f - tileSize * 0.5f;
+                    float border = Mathf.Max(2.5f, 4f * scale);
+
+                    for (int i = 0; i < count; i++)
+                    {
+                        float tileAge = qAge - (0.14f + i * 0.07f);
+                        if (tileAge < 0f) continue;
+
+                        float pop = tileAge < 0.08f
+                            ? Mathf.Lerp(1.38f, 0.94f, tileAge / 0.08f)
+                            : tileAge < 0.15f
+                                ? Mathf.Lerp(0.94f, 1.0f, (tileAge - 0.08f) / 0.07f)
+                                : 1.0f;
+                        float dropY = tileAge < 0.08f ? Mathf.Lerp(-24f * scale, 0f, tileAge / 0.08f) : 0f;
+                        float tileAlpha = Mathf.Clamp01(tileAge / 0.06f);
+                        float angle = SpreadTileAngles[i % SpreadTileAngles.Length];
+
+                        Rect tile = new Rect(startX + i * (tileSize + gap), rowY + dropY, tileSize, tileSize);
+                        Vector2 center = tile.center;
+
+                        GUI.matrix = oldMatrix
+                            * Matrix4x4.Translate(new Vector3(center.x, center.y, 0f))
+                            * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, angle))
+                            * Matrix4x4.Scale(new Vector3(pop, pop, 1f))
+                            * Matrix4x4.Translate(new Vector3(-center.x, -center.y, 0f));
+
+                        bool isLast = i == count - 1;
+                        bool darkTile = !isLast && (i % 2 == 1);
+                        Color fill = isLast ? accent : (darkTile ? ink : paper);
+                        Color glyph = isLast ? paper : (darkTile ? paper : ink);
+
+                        // Hard cut-paper drop shadow
+                        GUI.color = LinkPalette.WithAlpha(ink, tileAlpha * 0.92f);
+                        GUI.DrawTexture(new Rect(tile.x + 5f * scale, tile.y + 6f * scale, tile.width, tile.height), Texture2D.whiteTexture);
+                        // Outer ink border
+                        GUI.color = LinkPalette.WithAlpha(ink, tileAlpha);
+                        GUI.DrawTexture(new Rect(tile.x - border, tile.y - border, tile.width + border * 2f, tile.height + border * 2f), Texture2D.whiteTexture);
+                        // Tile face
+                        GUI.color = LinkPalette.WithAlpha(fill, tileAlpha);
+                        GUI.DrawTexture(tile, Texture2D.whiteTexture);
+
+                        label.fontStyle = FontStyle.Bold;
+                        label.fontSize = Mathf.Max(1, Mathf.RoundToInt(tileSize * 0.62f));
+                        GUI.color = LinkPalette.WithAlpha(glyph, tileAlpha);
+                        textContent.text = cachedSpreadChars[i];
+                        GUI.Label(tile, textContent, label);
+                        GUI.matrix = oldMatrix;
+                    }
+                }
+            }
+
+            // 6. Clean bottom cut-paper completion ribbon with stage clear message.
+            if (qAge >= 0.34f)
+            {
+                float ribAge = qAge - 0.34f;
+                float ribT = Mathf.Clamp01(ribAge / 0.12f);
+                float ribEase = 1f - Mathf.Pow(1f - ribT, 3f);
+                float slideY = (1f - ribEase) * 34f * scale;
+
+                float ribW = Mathf.Min(sw - (inset * 2f + 24f * scale), 620f * scale);
+                float ribH = 52f * scale;
+                Rect ribbon = new Rect((sw - ribW) * 0.5f, sh - inset - ribH - 14f * scale + slideY, ribW, ribH);
+                Vector2 center = ribbon.center;
+                float border = Mathf.Max(2.5f, 4f * scale);
+
+                GUI.matrix = oldMatrix
+                    * Matrix4x4.Translate(new Vector3(center.x, center.y, 0f))
+                    * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, -1.1f))
+                    * Matrix4x4.Translate(new Vector3(-center.x, -center.y, 0f));
+
+                GUI.color = LinkPalette.WithAlpha(ink, ribEase * 0.92f);
+                GUI.DrawTexture(new Rect(ribbon.x + 6f * scale, ribbon.y + 6f * scale, ribbon.width, ribbon.height), style.Shard);
+                GUI.color = LinkPalette.WithAlpha(ink, ribEase);
+                GUI.DrawTexture(new Rect(ribbon.x - border, ribbon.y - border, ribbon.width + border * 2f, ribbon.height + border * 2f), style.Shard);
+                GUI.color = LinkPalette.WithAlpha(paper, ribEase);
+                GUI.DrawTexture(ribbon, style.Shard);
+
+                // Left accent spine bar (inset past the slanted left edge of style.Shard)
+                GUI.color = LinkPalette.WithAlpha(accent, ribEase);
+                GUI.DrawTexture(new Rect(ribbon.x + 26f * scale, ribbon.y + 10f * scale, 7f * scale, ribbon.height - 20f * scale), Texture2D.whiteTexture);
+
+                string clearMessage = ResolveClearMessage(level.Hint(false));
+                Rect textRect = new Rect(ribbon.x + 42f * scale, ribbon.y, ribbon.width - 68f * scale, ribbon.height);
+                label.fontStyle = FontStyle.Bold;
+                label.fontSize = Mathf.Max(1, Mathf.RoundToInt(23f * scale));
+                textContent.text = clearMessage;
+                float measured = label.CalcSize(textContent).x;
+                if (textRect.width > 1f && measured > textRect.width)
+                    label.fontSize = Mathf.Max(1, Mathf.FloorToInt(label.fontSize * textRect.width / measured));
+                GUI.color = LinkPalette.WithAlpha(ink, ribEase);
+                GUI.Label(textRect, textContent, label);
+                GUI.matrix = oldMatrix;
+            }
+        }
+        finally
+        {
+            GUI.matrix = oldMatrix;
+            GUI.color = oldColor;
+            label.fontStyle = oldFontStyle;
+            label.fontSize = oldFontSize;
+        }
+    }
+
+    private void EnsureSpreadTitleCache(string title)
+    {
+        if (cachedSpreadTitle == title) return;
+        cachedSpreadTitle = title;
+        if (string.IsNullOrEmpty(title))
+        {
+            cachedSpreadChars = System.Array.Empty<string>();
+            return;
+        }
+        int nonSpace = 0;
+        for (int i = 0; i < title.Length; i++)
+            if (!char.IsWhiteSpace(title[i])) nonSpace++;
+        cachedSpreadChars = new string[nonSpace];
+        int dst = 0;
+        for (int i = 0; i < title.Length; i++)
+            if (!char.IsWhiteSpace(title[i])) cachedSpreadChars[dst++] = title[i].ToString();
+    }
+
+    private string ResolveClearMessage(string hint)
+    {
+        if (cachedClearHint == hint && cachedClearMessage != null)
+            return cachedClearMessage;
+        cachedClearHint = hint;
+        cachedClearMessage = string.IsNullOrWhiteSpace(hint) ? "过关！按 R 进入下一关" : hint;
+        return cachedClearMessage;
+    }
+
+    private string ResolveClearBadge(LinkDemoLevel2D level)
+    {
+        int index = level.CurrentIndex;
+        if (cachedClearBadgeIndex == index && cachedClearBadgeLabel != null)
+            return cachedClearBadgeLabel;
+        cachedClearBadgeIndex = index;
+        string badge = level.BadgeText;
+        cachedClearBadgeLabel = string.IsNullOrWhiteSpace(badge) ? "STAGE CLEAR" : "STAGE CLEAR · " + badge;
+        return cachedClearBadgeLabel;
+    }
+
+    private static void DrawFrameBand(float sw, float sh, float offset, float thickness, Color color)
+    {
+        if (thickness <= 0.5f || color.a <= 0.005f) return;
+        float innerW = Mathf.Max(0f, sw - offset * 2f);
+        float innerH = Mathf.Max(0f, sh - (offset + thickness) * 2f);
+        GUI.color = color;
+        GUI.DrawTexture(new Rect(offset, offset, innerW, thickness), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(offset, sh - offset - thickness, innerW, thickness), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(offset, offset + thickness, thickness, innerH), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(sw - offset - thickness, offset + thickness, thickness, innerH), Texture2D.whiteTexture);
+    }
+
+    private static void DrawBookSpineCrease(float sw, float sh, float scale, Color ink, Color paper, float alpha)
+    {
+        if (alpha <= 0.01f) return;
+        float cx = sw * 0.5f;
+        float wOuter = 38f * scale;
+        float wMid = 16f * scale;
+        float wCore = 3.5f * scale;
+        GUI.color = LinkPalette.WithAlpha(ink, 0.055f * alpha);
+        GUI.DrawTexture(new Rect(cx - wOuter * 0.5f, 0f, wOuter, sh), Texture2D.whiteTexture);
+        GUI.color = LinkPalette.WithAlpha(ink, 0.11f * alpha);
+        GUI.DrawTexture(new Rect(cx - wMid * 0.5f, 0f, wMid, sh), Texture2D.whiteTexture);
+        GUI.color = LinkPalette.WithAlpha(ink, 0.26f * alpha);
+        GUI.DrawTexture(new Rect(cx - wCore * 0.5f, 0f, wCore, sh), Texture2D.whiteTexture);
+        GUI.color = LinkPalette.WithAlpha(paper, 0.16f * alpha);
+        GUI.DrawTexture(new Rect(cx + wCore * 0.5f, 0f, 2f * scale, sh), Texture2D.whiteTexture);
+    }
+
+    private static void DrawSpreadSpeedLines(float sw, float sh, float scale, int stepIndex, Color ink, float alpha)
+    {
+        if (alpha <= 0.01f) return;
+        Matrix4x4 saved = GUI.matrix;
+        Vector2 center = new Vector2(sw * 0.5f, sh * 0.52f);
+        float diag = Mathf.Sqrt(sw * sw + sh * sh) * 0.55f;
+        const int rayCount = 28;
+        float phase = (stepIndex % 2) * 0.9f;
+        GUI.color = LinkPalette.WithAlpha(ink, alpha);
+
+        for (int i = 0; i < rayCount; i++)
+        {
+            float angleDeg = i * (360f / rayCount) + phase;
+            float rad = angleDeg * Mathf.Deg2Rad;
+            // Keep center clear so gameplay + character + lettering pop cleanly.
+            float edgeScale = 0.72f + (i % 3) * 0.06f;
+            float startR = diag * edgeScale;
+            float len = diag * 0.42f;
+            float thick = (i % 3 == 0 ? 4.4f : 2.2f) * scale;
+            Vector2 p = center + new Vector2(Mathf.Cos(rad) * (startR + len * 0.5f), Mathf.Sin(rad) * (startR + len * 0.5f));
+            GUI.matrix = saved;
+            GUIUtility.RotateAroundPivot(angleDeg, p);
+            GUI.DrawTexture(new Rect(p.x - len * 0.5f, p.y - thick * 0.5f, len, thick), Texture2D.whiteTexture);
+        }
+        GUI.matrix = saved;
     }
 }

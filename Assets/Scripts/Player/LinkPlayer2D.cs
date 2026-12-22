@@ -64,6 +64,8 @@ public sealed class LinkPlayer2D : MonoBehaviour
     private bool prevHit;
     private bool prevGateOpen;
     private ulong prevActiveMapSwitchMask;
+    private float tension;
+    private float completeAge;
     private bool InMapAttempt => demoLevel && demoLevel.UsesPrefabMap && !demoLevel.Complete;
     private float SignalButtonFade => InMapAttempt && levelAttemptSeconds > SignalHintDelaySeconds
         ? Mathf.Clamp01((levelAttemptSeconds - SignalHintDelaySeconds) / 2.5f)
@@ -92,6 +94,8 @@ public sealed class LinkPlayer2D : MonoBehaviour
     internal bool MapSignalsEnabled { get => mapSignalsEnabled; set => mapSignalsEnabled = value; }
     internal bool IsSignalButtonVisible => SignalButtonVisible;
     internal bool TryClickSignalButtonForTest() => TryClickSignalButton();
+    internal float CurrentTension => tension;
+    internal float CompleteAge => completeAge;
     internal LinkInputFrame CurrentInput { get => input; set => input = value; }
     internal LinkPart SelectedPart { get => selected; set => selected = value; }
     internal LinkPart? QueuedPart { get => queuedPart; set => queuedPart = value; }
@@ -119,10 +123,26 @@ public sealed class LinkPlayer2D : MonoBehaviour
         sound = new LinkAudio2D(runtimeRoot, this, musicVolume);
         flow = new LinkGameFlow(
             EnterLevel,
-            () => { input = default; ClearActions(); cameraRig?.ClearImpact(); },
+            () =>
+            {
+                input = default;
+                ClearActions();
+                cameraRig?.ClearImpact();
+                LinkPrintPass.ClearTear();
+                if (flow != null && !flow.IsPlaying)
+                {
+                    comic?.SetTension(0f, LinkPrintPass.Quality);
+                    LinkPrintPass.SetTension(0f);
+                }
+            },
             () =>
             {
                 cameraRig?.ClearImpact();
+                LinkPrintPass.ClearTear();
+                tension = 0f;
+                completeAge = 0f;
+                comic?.SetTension(0f, LinkPrintPass.Quality);
+                LinkPrintPass.SetTension(0f);
 #if UNITY_EDITOR
                 StopRouteTesting();
 #endif
@@ -248,7 +268,10 @@ public sealed class LinkPlayer2D : MonoBehaviour
 #endif
             ResetPlayer(false);
             if (!manualReset)
+            {
+                LinkPrintPass.TriggerTear();
                 ui.SpawnFallSfx(bodies.Body(0).position);
+            }
             ClearActions();
             return;
         }
@@ -384,6 +407,11 @@ public sealed class LinkPlayer2D : MonoBehaviour
     private void ResetPlayer(bool fresh = true)
     {
         cameraRig?.ClearImpact();
+        LinkPrintPass.ClearTear();
+        tension = 0f;
+        completeAge = 0f;
+        comic?.SetTension(0f, LinkPrintPass.Quality);
+        LinkPrintPass.SetTension(0f);
         levelAttemptSeconds = 0f;
         mapSignalsEnabled = false;
         ui.ClearQuip();
@@ -502,7 +530,39 @@ public sealed class LinkPlayer2D : MonoBehaviour
         bool validAim = (!demoLevel || !demoLevel.IsPrologue) && !OverSignalButton && TryTarget(selected, out target);
         Vector2 aim = validAim ? AimDirection(selected, origin, target) : Vector2.zero;
         view.Render(bodies, tethers, movement, selected, origin, aim, validAim, Slack, EffectiveRopeLimit);
+        float targetTension = ComputeTension();
+        float tensionRate = targetTension > tension ? 4.5f : 3.0f;
+        tension = deltaTime > 0f ? Mathf.MoveTowards(tension, targetTension, deltaTime * tensionRate) : targetTension;
         comic?.Sync(demoLevel.ArtTheme, cameraRig.Sky);
+        comic?.SetTension(tension, LinkPrintPass.Quality);
+        LinkPrintPass.SetTension(tension);
+        completeAge = (demoLevel && !demoLevel.IsPrologue && demoLevel.Complete) ? completeAge + deltaTime : 0f;
+    }
+
+    private float ComputeTension()
+    {
+        if (!flow.IsPlaying || (demoLevel && (demoLevel.IsPrologue || demoLevel.Complete)))
+            return 0f;
+        float peak = 0f;
+        if (bodies.Form == LinkForm.Vertical)
+        {
+            float dist = Vector2.Distance(
+                bodies.Body(0).position + bodies.RopeOffset(0),
+                bodies.Body(1).position + bodies.RopeOffset(1));
+            float span = Mathf.Max(0.1f, EffectiveRopeLimit - Slack);
+            peak = Mathf.Max(peak, Mathf.Clamp01((dist - Slack) / span));
+        }
+        for (int i = 0; i < LinkTethers2D.Count; i++)
+        {
+            LinkPart part = (LinkPart)i;
+            if (!tethers.IsOut(part)) continue;
+            float ropeLen = tethers.GetRopeLength(part);
+            if (ropeLen <= 0.05f) continue;
+            Vector2 anchor = bodies.Body(tethers.Owner(part)).position + tethers.LaunchOffset(part);
+            float dist = Vector2.Distance(anchor, tethers.Projectile(part).position);
+            peak = Mathf.Max(peak, Mathf.Clamp01(dist / ropeLen));
+        }
+        return peak;
     }
 
     private bool TryTarget(LinkPart part, out Vector2 target)
@@ -529,12 +589,17 @@ public sealed class LinkPlayer2D : MonoBehaviour
         ui.DrawSignals(demoLevel, cameraRig, bodies, mapSignalsEnabled);
         cameraRig.DrawDivider(ui.Style);
         ui.DrawOnomatopoeia(cameraRig, bodies);
-        ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount,
-            SignalButtonFade, mapSignalsEnabled, OverSignalButton);
+        if (demoLevel && !demoLevel.IsPrologue && demoLevel.Complete)
+            ui.DrawClearSpread(demoLevel, completeAge);
+        else
+            ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount,
+                SignalButtonFade, mapSignalsEnabled, OverSignalButton);
     }
 
     private void OnDestroy()
     {
+        LinkPrintPass.SetTension(0f);
+        LinkPrintPass.ClearTear();
         flow?.RestoreTimeScale();
         cameraRig?.Restore();
         comic?.Dispose();

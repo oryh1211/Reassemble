@@ -80,8 +80,16 @@ internal sealed class LinkComicArt
         foreach (var c in contours) c.Sync(plate);
     }
 
+    internal void SetTension(float tension, LinkPrintQuality quality = LinkPrintQuality.Full)
+    {
+        if (Materials.Supported)
+            Materials.SetTension(tension, quality);
+    }
+
     internal void Dispose()
     {
+        LinkPrintPass.SetTension(0f);
+        LinkPrintPass.ClearTear();
         LinkStylePlate.SetCurrent(LinkStylePlate.Print);
         Materials.Dispose();
     }

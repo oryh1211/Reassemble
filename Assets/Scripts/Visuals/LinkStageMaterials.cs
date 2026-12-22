@@ -11,6 +11,8 @@ internal sealed class LinkStageMaterials
 
     private int lastChapter = -1;
     private LinkStylePlate lastPlate;
+    private float lastTension = -1f;
+    private float lastSafeMode = -1f;
 
     private static readonly int ChapterId = Shader.PropertyToID("_Chapter");
     private static readonly int SkyId = Shader.PropertyToID("_Sky");
@@ -20,6 +22,8 @@ internal sealed class LinkStageMaterials
     private static readonly int AccentId = Shader.PropertyToID("_Accent");
     private static readonly int Accent2Id = Shader.PropertyToID("_Accent2");
     private static readonly int DotScaleId = Shader.PropertyToID("_DotScale");
+    private static readonly int TensionId = Shader.PropertyToID("_Tension");
+    private static readonly int SafeModeId = Shader.PropertyToID("_SafeMode");
 
     internal LinkStageMaterials()
     {
@@ -62,6 +66,28 @@ internal sealed class LinkStageMaterials
             ApplyPlate(Hazard, plate);
         }
         Sky.SetColor(SkyId, skyColor);
+    }
+
+    internal void SetTension(float tension, LinkPrintQuality quality = LinkPrintQuality.Full)
+    {
+        if (!Supported) return;
+        tension = Mathf.Clamp01(tension);
+        float skyTension = tension;
+        if (tension > 0.35f && quality != LinkPrintQuality.Full)
+        {
+            float drive = (tension - 0.35f) / 0.65f;
+            float scale = quality == LinkPrintQuality.Safe ? 0.55f : 0.25f;
+            skyTension = 0.35f + drive * scale * 0.65f;
+        }
+        float safe = quality == LinkPrintQuality.Full ? 0f : 1f;
+        if (Mathf.Abs(safe - lastSafeMode) >= 0.5f)
+        {
+            lastSafeMode = safe;
+            Sky.SetFloat(SafeModeId, safe);
+        }
+        if (Mathf.Abs(skyTension - lastTension) < 0.002f) return;
+        lastTension = skyTension;
+        Sky.SetFloat(TensionId, skyTension);
     }
 
     private static void ApplyPlate(Material mat, LinkStylePlate plate)

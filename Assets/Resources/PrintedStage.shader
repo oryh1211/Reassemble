@@ -6,6 +6,8 @@ Shader "Wuti/PrintedStage"
     _Accent("Accent",Vector)=(.89,.135,.196,1)
     _Accent2("Accent2",Vector)=(.086,.345,.667,1)
     _DotScale("DotScale",Float)=1
+    _Tension("Tension",Float)=0
+    _SafeMode("SafeMode",Float)=0
  }
  SubShader
  {
@@ -23,7 +25,7 @@ Shader "Wuti/PrintedStage"
     o.world=mul(unity_ObjectToWorld,v.vertex).xy;
     o.local=v.vertex.xy+.5; return o;
  }
- float _Chapter,_Kind,_Style,_DotScale;
+ float _Chapter,_Kind,_Style,_DotScale,_Tension,_SafeMode;
  float4 _Sky;
  float4 _Ink,_Paper,_Accent,_Accent2;
  #define black (_Ink.rgb)
@@ -66,10 +68,17 @@ Shader "Wuti/PrintedStage"
     if(_Chapter==0) sun+=float2(.146,-.094);
     if(_Chapter==5) sun+=float2(.25,-.09);
     float radius=.126+.022*cos(_Chapter);
+    float tensionDrive=saturate((_Tension-.35)/.65);
+    float fullFx=1.0-step(.5,_SafeMode);
 
     // Plate 4: Cool-white streamlined future replaces the print sky entirely.
     UNITY_BRANCH if(_Style>3.5){
-        return float4(GammaToLinearSpace(styleCyberSky(p,q,cam,sun,radius,_Accent2.rgb)),1);
+        float3 cyberCol=styleCyberSky(p,q,cam,sun,radius,_Accent2.rgb);
+        if(tensionDrive>.001){
+            float scanBoost=step(.72,frac(q.y*135.0))*fullFx;
+            cyberCol=lerp(cyberCol,lerp(milk,scarlet,.38),tensionDrive*(.18+.16*scanBoost));
+        }
+        return float4(GammaToLinearSpace(cyberCol),1);
     }
 
     float d=length(sun);
@@ -79,9 +88,16 @@ Shader "Wuti/PrintedStage"
     UNITY_BRANCH if(_Style>2.5){
         // Plate 3: Collage (Spider-Punk) — coarse dots & diagonal scissor-torn sky.
         c=styleCollageSky(p,q,cam,sun,radius,grid,_Accent2.rgb);
+        if(tensionDrive>.001){
+            float denseDots=dots(grid*max(.42,_DotScale),(.31+.12*tensionDrive));
+            c=lerp(c,lerp(c,scarlet,.52),tensionDrive*(.24+.22*denseDots));
+        }
     }else if(_Style>1.5){
         // Plate 2: Watercolor (Gwen Earth-65) — flowing pigment washes, zero halftone.
         c=styleWatercolorSky(p,q,cam,sun,radius,hue,_Accent2.rgb);
+        if(tensionDrive>.001){
+            c=lerp(c,lerp(milk,scarlet,.68),tensionDrive*.42*smoothstep(.08,.92,q.y));
+        }
     }else{
         if(_Chapter==0 || _Chapter==5 || _Chapter==7) {
            float ring=abs(frac(d*12)-.5);
@@ -92,9 +108,16 @@ Shader "Wuti/PrintedStage"
            float bar=frac((p.y-.32*p.x)*24);
            c=lerp(c,milk,.55*step(bar,.16)*smoothstep(.15,.62,d));
         } else c=lerp(c,milk,ray*.6*smoothstep(.1,.45,d));
-        c=lerp(c,tone,.19*dots(grid*max(.4,_DotScale),.05+.24*saturate((q.y-.55)*2.5))*smoothstep(.45,.85,q.y));
+        // Emotional sky shift toward scarlet + denser halftone dots as rope tension rises.
+        if(tensionDrive>.001){
+            c=lerp(c,lerp(milk,scarlet,.70),tensionDrive*.44*smoothstep(.12,.92,q.y));
+        }
+        float dotFreq=max(.4,_DotScale)*(1.0+.28*tensionDrive*fullFx);
+        float dotRad=.05+.24*saturate((q.y-.55)*2.5)+.14*tensionDrive*fullFx;
+        float3 dotTint=lerp(tone,scarlet,tensionDrive*.65);
+        c=lerp(c,dotTint,(.19+.22*tensionDrive)*dots(grid*dotFreq,dotRad)*smoothstep(.45-.25*tensionDrive,.85,q.y));
         if(d<radius+.009) c=lerp(c,milk,.78);
-        if(d<radius) c=lerp(milk,scarlet,.31+.18*dots(grid*max(.4,_DotScale),.29));
+        if(d<radius) c=lerp(milk,scarlet,.31+.32*tensionDrive+.18*dots(grid*dotFreq,.29+.08*tensionDrive));
         // Offset horizontal strokes cut into the sky disc like screen-printed clouds.
         for(int j=0;j<4;j++){
             float2 t=float2(frac((p.x+cam.x*.013)*.68+.26*j+_Chapter*.13)-.5,p.y-.105-.073*j);

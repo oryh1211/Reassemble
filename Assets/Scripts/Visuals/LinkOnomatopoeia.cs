@@ -199,6 +199,29 @@ internal sealed class LinkOnomatopoeia
         }
     }
 
+    internal void DrawSpreadWord(LinkUIStyle uiStyle, Vector2 center, float sizePx, float alpha)
+    {
+        if (Event.current.type != EventType.Repaint || uiStyle == null || alpha <= 0.01f)
+            return;
+
+        uiStyle.InitLettering();
+        Font font = uiStyle.Font;
+        if (!font || !EnsureMaterial())
+            return;
+
+        Color oldColor = GUI.color;
+        Matrix4x4 oldMatrix = GUI.matrix;
+        try
+        {
+            DrawStyledWord(font, "ドンッ!!", LinkSfxStyle.Heavy, center, sizePx, -6.5f, alpha, 0f, 0f, 0f, 0.36f);
+        }
+        finally
+        {
+            GUI.matrix = oldMatrix;
+            GUI.color = oldColor;
+        }
+    }
+
     private bool DrawInCamera(Font font, Camera cam, ref Entry e, float age, float hudScale)
     {
         if (!cam || cam.pixelHeight < 32) return false;
