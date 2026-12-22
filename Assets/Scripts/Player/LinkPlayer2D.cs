@@ -153,11 +153,6 @@ public sealed class LinkPlayer2D : MonoBehaviour
 #endif
     }
 
-    private void Start()
-    {
-        sound?.StartMusic();
-    }
-
     internal void EnterLevel(int index)
     {
 #if UNITY_EDITOR
@@ -196,7 +191,11 @@ public sealed class LinkPlayer2D : MonoBehaviour
 
     private void Update()
     {
-        sound?.SetMusicVolume(musicVolume);
+        bool inLevel = flow.Page == LinkPage.Play || flow.Page == LinkPage.Pause;
+        var musicStyle = inLevel && demoLevel
+            ? LinkStylePlate.ForTheme(demoLevel.ArtTheme).Kind
+            : LinkStyleKind.Print;
+        sound?.UpdateMusic(musicStyle, musicVolume);
         if (demoLevel && flow.ReadMenus(inputSource.ReadMenu())) return;
         if (flow.IsPlaying && InMapAttempt) levelAttemptSeconds += Time.deltaTime;
         input = inputSource.ReadPlay();
