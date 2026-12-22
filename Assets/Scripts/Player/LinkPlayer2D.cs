@@ -522,7 +522,8 @@ public sealed class LinkPlayer2D : MonoBehaviour
             demoLevel && demoLevel.IsPrologue,
             deltaTime,
             demoLevel ? demoLevel.SkyApproach(a.x, bodies.IsSplit) : 0f);
-        cameraRig.Update(bodies.Form, a, b, deltaTime, demoLevel);
+        bool overviewHeld = input.Overview && demoLevel && demoLevel.UsesPrefabMap && !demoLevel.Complete;
+        cameraRig.Update(bodies.Form, a, b, deltaTime, demoLevel, overviewHeld);
         if (demoLevel && demoLevel.HeadRoute && !bodies.IsSplit && !tethers.HeadSeated)
             cameraRig.HeadView(tethers.Projectile(LinkPart.Head).position);
         Vector2 origin = (Vector2)bodies.Body(tethers.Owner(selected)).transform.position + tethers.LaunchOffset(selected);

@@ -13,6 +13,21 @@ internal static class LinkSignalRules
         return true;
     }
 
+    public static bool EvaluatePowered(LinkMapItem item)
+    {
+        var inputs = item.inputs;
+        bool raw;
+        if (!item.anyInput || inputs == null || inputs.Length == 0)
+            raw = AllPowered(inputs);
+        else
+        {
+            raw = false;
+            foreach (var source in inputs)
+                if (IsActive(source)) { raw = true; break; }
+        }
+        return item.invertInput ? !raw : raw;
+    }
+
     public static bool ShouldPlatformAdvance(LinkMapItem item) =>
         (item.Powered || IsActive(item.keepUntil)) && !IsActive(item.reverseWhen);
 
@@ -30,9 +45,14 @@ internal sealed class LinkMovingPlatformController
 {
     private float phase;
     internal float HorizontalStep { get; private set; }
+    // MovePosition queues a physics step. Followers need its destination immediately.
+    internal Vector2 CurrentPosition { get; private set; }
+
+    internal void Init(Vector2 home) => CurrentPosition = home;
 
     public void Restore(LinkMapItem item)
     {
+        CurrentPosition = item.home;
         phase = 0f;
         HorizontalStep = 0f;
         if (item.zone && item.zone.attachedRigidbody)
@@ -43,7 +63,10 @@ internal sealed class LinkMovingPlatformController
     public void SnapToEndIfPowered(LinkMapItem item)
     {
         if (item.inputs.Length > 0 && LinkSignalRules.ShouldPlatformAdvance(item))
-            item.zone.attachedRigidbody.position = item.home + item.travel;
+        {
+            CurrentPosition = item.home + item.travel;
+            item.zone.attachedRigidbody.position = CurrentPosition;
+        }
     }
 
     public void Step(LinkMapItem item, LinkBody2D bodies)
@@ -69,6 +92,7 @@ internal sealed class LinkMovingPlatformController
         }
 
         HorizontalStep = next.x - rb.position.x;
+        CurrentPosition = next;
         rb.MovePosition(next);
         item.active = fraction > 0f;
 
@@ -100,6 +124,18 @@ internal sealed class LinkPressurePlateController
     private int slot = -1;
     private bool releasing;
     private bool recalling;
+    private Vector2 lastPos;
+
+    public void SyncHeldPosition(LinkMapItem item)
+    {
+        Vector2 position = item.Pos;
+        Vector2 delta = position - lastPos;
+        lastPos = position;
+        if (!heldPart.HasValue || heldTethers == null || delta.sqrMagnitude == 0f) return;
+        // Preserve the contact point instead of snapping an edge hit to the plate centre.
+        LinkPart part = heldPart.Value;
+        heldTethers.MovePinnedPart(part, heldTethers.Projectile(part).position + delta);
+    }
 
     public void Release()
     {
@@ -112,6 +148,7 @@ internal sealed class LinkPressurePlateController
     public void Restore(LinkMapItem item)
     {
         Release();
+        lastPos = item.home;
         recalling = false;
         slot = -1;
         releasing = false;
@@ -121,6 +158,7 @@ internal sealed class LinkPressurePlateController
     public void Step(LinkMapItem item, LinkBody2D bodies, LinkTethers2D tethers, bool reel)
     {
         bool canRelease = LinkSignalRules.CanReleasePlate(item, reel);
+        if (heldPart.HasValue && !canRelease) SyncHeldPosition(item);
 
         if (heldPart.HasValue && (canRelease || !tethers.IsOut(heldPart.Value) || !item.Over(tethers.ProjectileCollider(heldPart.Value))))
         {
@@ -163,12 +201,14 @@ internal sealed class LinkPressurePlateController
                     continue;
                 heldPart = p;
                 heldTethers = tethers;
+                lastPos = item.Pos;
                 slot = i;
                 break;
             }
         }
 
-        item.Signal((item.active && item.latch) || heldPart.HasValue || (item.accepts != LinkWeight.Part && item.Touch(bodies)));
+        bool pressed = heldPart.HasValue || (item.accepts != LinkWeight.Part && item.Touch(bodies));
+        item.Signal((item.active && item.latch) || item.Hold(pressed));
     }
 }
 
@@ -186,6 +226,7 @@ internal static class LinkGateController
         bool open = LinkSignalRules.ShouldGateOpen(item);
         if (!item.active)
             open &= allowOpen;
+        open = item.Hold(open);
 
         if (!open && item.active)
         {

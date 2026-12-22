@@ -122,7 +122,12 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
             ? prefabRunner.JumpSpeed(standard, springJumpBonus, bodies, spring)
             : TutorialRunner.JumpSpeed(Current, standard, springJumpBonus, bodies, spring);
 
-    internal void ReleaseSpring() => spring.Consume();
+    internal void ReleaseSpring()
+    {
+        if (!spring.Ready) return;
+        spring.Consume();
+        if (UsesPrefabMap) prefabRunner.OnSpringConsumed();
+    }
 
     public string Hint(bool split)
     {

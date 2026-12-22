@@ -24,11 +24,14 @@ internal sealed class LinkMechanisms2D
     private LinkMapItem piece;
     private bool leftward;
 
-    internal Vector2 Target => customTarget ?? (Vector2.right * offset + LocalTarget);
+    internal Vector2 Target => piece ? piece.Pos : customTarget ?? (Vector2.right * offset + LocalTarget);
     private Vector2 LocalTarget => Kind == LinkMechanismKind.Extender ? new Vector2(3.2f, 2.1f) :
         Kind == LinkMechanismKind.Swing ? new Vector2(6.65f, 4.65f) : new Vector2(11.8f, 3.45f);
-    internal float Edge => Kind == LinkMechanismKind.Extender ? 16f : offset + 5f;
-    internal float Gap => customGap > 0 ? customGap :
+    internal float Edge => piece
+        ? (piece.from ? (leftward ? piece.from.Left : piece.from.Right) : piece.Pos.x - 2f)
+        : Kind == LinkMechanismKind.Extender ? 16f : offset + 5f;
+    internal float Gap => piece && piece.to ? Mathf.Max(.1f, leftward ? Edge - piece.to.Right : piece.to.Left - Edge) :
+        customGap > 0 ? customGap :
         Kind == LinkMechanismKind.Extender ? 4f :
         Kind == LinkMechanismKind.Swing ? 5.1f : 6.1f;
     internal float GateX => Kind == LinkMechanismKind.Extender ? 13.3f : Edge + Gap + 2.8f;
@@ -89,8 +92,6 @@ internal sealed class LinkMechanisms2D
         if (piece)
         {
             if (!piece.Powered || (piece.lowerEntry && piece.from && bodies.Body(0).position.y > piece.from.Top + 3 && !anchor.IsReleased)) return;
-            customTarget = piece.Pos;
-            if (piece.from) offset = (leftward ? piece.from.Left : piece.from.Right) - 5;
         }
         if (Kind == LinkMechanismKind.None) return;
         if (Kind == LinkMechanismKind.Extender)

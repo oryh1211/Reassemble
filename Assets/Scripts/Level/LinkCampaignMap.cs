@@ -17,6 +17,8 @@ public class LinkCampaignMap : MonoBehaviour
     [Tooltip("分裂后独立跟随两半并向运动方向偏移")] public bool focusHalves;
     [Tooltip("低于这个世界坐标则复活")] public float fallY = -8;
 
+    [Min(0f), Tooltip("按住 Tab 宏观览图时的额外拉远幅度（0 表示使用默认 5.5）")] public float overviewZoom;
+
     internal LinkMapItem[] items;
     internal LinkMapItem flag;
     internal bool charged, used, relayDone;
@@ -43,7 +45,7 @@ public class LinkCampaignMap : MonoBehaviour
         flag = point;
         flag.Signal(true);
         charged = spring.Ready;
-        used = spring.Used;
+        used = spring.Used && !spring.Active;
         relayDone = tunnel;
         foreach (var p in items) p.saved = p.active;
     }
@@ -74,7 +76,7 @@ public class LinkCampaignMap : MonoBehaviour
                 p.UpdateLanding();
     }
 
-    internal void CameraAt(Vector2 position, out Vector2 shift, out float zoom)
+    internal void CameraAt(Vector2 position, out Vector2 shift, out float zoom, bool forSplit = false)
     {
         shift = Vector2.zero;
         zoom = 0;
@@ -86,7 +88,7 @@ public class LinkCampaignMap : MonoBehaviour
             float d = Mathf.Max(Mathf.Abs(position.x - bounds.center.x) / bounds.extents.x,
                 Mathf.Abs(position.y - bounds.center.y) / bounds.extents.y);
             float w = Mathf.SmoothStep(0, 1, Mathf.Clamp01((1 - d) * 3));
-            shift += w * p.cameraOffset;
+            if (!forSplit || p.affectSplitOffset) shift += w * p.cameraOffset;
             zoom += w * p.zoom;
         }
     }

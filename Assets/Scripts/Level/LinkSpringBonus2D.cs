@@ -15,9 +15,11 @@ internal sealed class LinkSpringBonus2D
     }
 
     // Only called after the existing switch accepts its projectile.
-    internal void Activate()
+    internal void Activate(bool allowReuse = false)
     {
-        if (!Used) Active = true;
+        if (Active || (Used && !allowReuse)) return;
+        Active = true;
+        Progress = 0f;
     }
 
     internal void Sample(float extension, float threshold)

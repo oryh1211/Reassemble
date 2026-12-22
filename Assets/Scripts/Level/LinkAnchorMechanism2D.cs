@@ -43,8 +43,9 @@ internal sealed class LinkAnchorMechanism2D
     {
         Detach();
         waitForReturn = true;
-        released = Activated = swinging = pulling = false;
-        if (face) face.color = IdleColor;
+        released = swinging = pulling = false;
+        Activated = Traversed;
+        if (face) face.color = Traversed ? ActiveColor : IdleColor;
     }
 
     private bool OverEdge(float x, float edge) => leftward ? x < edge : x > edge;
@@ -52,7 +53,12 @@ internal sealed class LinkAnchorMechanism2D
     internal void Detect(LinkBody2D bodies, LinkTethers2D tethers, Collider2D zone, Vector2 target,
         float edge, float gap, LinkMapItem piece, System.Func<LinkPart, bool> accepts)
     {
-        if (Attached || Traversed) return;
+        if (Attached || (Traversed && (!piece || !piece.reusable))) return;
+        if (Traversed && released)
+        {
+            if (tethers.IsOut(lastPinnedPart)) return;
+            released = swinging = pulling = waitForReturn = false;
+        }
         if (released)
         {
             if (bodies.IsGrounded(0) && (piece && piece.to
@@ -95,6 +101,7 @@ internal sealed class LinkAnchorMechanism2D
     {
         if (!pinnedPart.HasValue || boundTethers == null) return;
         LinkPart part = pinnedPart.Value;
+        boundTethers.MovePinnedPart(part, target);
         int owner = LinkTethers2D.Owner(part, bodies.Form);
         Rigidbody2D body = bodies.Body(owner);
         Vector2 delta = target - body.position;

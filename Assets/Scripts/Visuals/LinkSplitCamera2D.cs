@@ -104,7 +104,9 @@ internal sealed class LinkSplitCamera2D
 
     public void ResetLayout()
     {
-        progress = wide = openingAge = 0f;
+        progress = wide = openingAge = overviewBlend = 0f;
+        splitZoneShiftA = splitZoneShiftB = Vector2.zero;
+        splitZoneZoomA = splitZoneZoomB = 0f;
         layout = LinkForm.Whole;
         wasOpening = headView = false;
         if (secondary) secondary.enabled = false;
@@ -145,7 +147,16 @@ internal sealed class LinkSplitCamera2D
 
     private Vector2 lastA,lastB,leadA,leadB;
     private float cameraLift, cameraLead, zoom;
-    public void Update(LinkForm form, Vector2 a, Vector2 b, float deltaTime, LinkDemoLevel2D level)
+    private Vector2 splitZoneShiftA, splitZoneShiftB;
+    private float splitZoneZoomA, splitZoneZoomB, overviewBlend;
+
+#if UNITY_EDITOR
+    internal float OverviewBlend => overviewBlend;
+    internal Camera PrimaryCamera => primary;
+    internal Camera SecondaryCamera => secondary;
+#endif
+
+    public void Update(LinkForm form, Vector2 a, Vector2 b, float deltaTime, LinkDemoLevel2D level, bool overviewHeld = false)
     {
         if (!follow || primary == null || secondary == null)
             return;
@@ -168,6 +179,10 @@ internal sealed class LinkSplitCamera2D
         secondary.enabled = progress > 0.001f &&
             second.width * Screen.width >= 2f && second.height * Screen.height >= 2f;
 
+        overviewBlend = Mathf.Lerp(overviewBlend, overviewHeld ? 1f : 0f,
+            deltaTime <= 0f ? 1f : 1f - Mathf.Exp(-7f * deltaTime));
+        float extraOverview = overviewBlend * (level && level.Map && level.Map.overviewZoom > .01f
+            ? level.Map.overviewZoom : 5.5f);
         Vector2 wholeFocus = a + new Vector2(1.45f, 0.65f);
         wholeFocus = Vector2.Lerp(wholeFocus,new Vector2(a.x+2.7f,2.55f),wide);
         if(level && level.Map)
@@ -179,7 +194,16 @@ internal sealed class LinkSplitCamera2D
             cameraLead=Mathf.Lerp(cameraLead,2.65f+shift.x,blend);
             cameraLift=Mathf.Lerp(cameraLift,a.y+1.6f+shift.y,blend);
             zoom=Mathf.Lerp(zoom,extra,blend);
-            wholeFocus=new Vector2(a.x+cameraLead,cameraLift);
+            wholeFocus = new Vector2(a.x + cameraLead * (1f - overviewBlend * .7f), cameraLift);
+            if (opening)
+            {
+                level.Map.CameraAt(a, out var sA, out float zA, forSplit: true);
+                level.Map.CameraAt(b, out var sB, out float zB, forSplit: true);
+                splitZoneShiftA = Vector2.Lerp(splitZoneShiftA, sA, blend);
+                splitZoneShiftB = Vector2.Lerp(splitZoneShiftB, sB, blend);
+                splitZoneZoomA = Mathf.Lerp(splitZoneZoomA, zA, blend);
+                splitZoneZoomB = Mathf.Lerp(splitZoneZoomB, zB, blend);
+            }
         }
         else zoom=0;
         if (fixedPrologueFocus) wholeFocus = new Vector2(0, 1.55f);
@@ -197,11 +221,20 @@ internal sealed class LinkSplitCamera2D
             firstFocus+=leadA;
             secondFocus+=leadB+Vector2.down*.46f;
         }
-        Place(primary, Vector2.Lerp(wholeFocus, firstFocus, eased));
+        if (eased < .035f)
+        {
+            splitZoneZoomA = splitZoneZoomB = zoom;
+            splitZoneShiftA = splitZoneShiftB = Vector2.zero;
+        }
+        firstFocus += splitZoneShiftA;
+        secondFocus += splitZoneShiftB;
+        Place(primary, Vector2.Lerp(wholeFocus, firstFocus, eased),
+            Mathf.Lerp(zoom, splitZoneZoomA, eased) + extraOverview);
         if (secondary.enabled)
         {
             secondary.rect = second;
-            Place(secondary, Vector2.Lerp(wholeFocus, secondFocus, eased));
+            Place(secondary, Vector2.Lerp(wholeFocus, secondFocus, eased),
+                Mathf.Lerp(zoom, splitZoneZoomB, eased) + extraOverview);
         }
     }
 
@@ -236,12 +269,12 @@ internal sealed class LinkSplitCamera2D
         }
     }
 
-    private void Place(Camera camera, Vector2 focus)
+    private void Place(Camera camera, Vector2 focus, float extraZoom = 0f)
     {
         camera.transform.position = new Vector3(focus.x, focus.y, -10f);
         Rect pixels = camera.pixelRect;
         camera.aspect = pixels.width / Mathf.Max(1f, pixels.height);
-        camera.orthographicSize = Mathf.Max(0.6f, (viewSize + wide*1.15f + zoom) * Mathf.Max(0.001f, camera.rect.height));
+        camera.orthographicSize = Mathf.Max(0.6f, (viewSize + wide*1.15f + extraZoom) * Mathf.Max(0.001f, camera.rect.height));
     }
 
     public void DrawDivider(LinkUIStyle uiStyle = null)

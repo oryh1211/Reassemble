@@ -110,6 +110,14 @@ internal sealed class LinkTethers2D
         return true;
     }
 
+    public void MovePinnedPart(LinkPart kind, Vector2 targetPosition)
+    {
+        var body = parts[(int)kind].Body;
+        if (!body.simulated || body.bodyType != RigidbodyType2D.Kinematic) return;
+        body.position = targetPosition;
+        body.transform.position = targetPosition;
+    }
+
     public void ReleasePin(LinkPart kind, bool zeroVelocity = false)
     {
         Part part = parts[(int)kind];

@@ -97,12 +97,63 @@ internal sealed class LinkPrefabMapRunner
         }
 
         map.RebuildSavedPlatforms();
+        SyncFollowers();
         map.UpdateDeployableLandings();
         if (map.charged || map.used) spring.Sample(1f, 1f);
-        if (map.used) spring.Consume();
+        if (map.used)
+        {
+            spring.Consume();
+            OnSpringConsumed();
+        }
         Hit = map.firstSwitch.active;
         bodies.Body(0).position = (map.flag ? map.flag : map.spawn).Pos + Vector2.up * LinkBody2D.LegHeight;
         Physics2D.SyncTransforms();
+    }
+
+    private bool SyncFollowers()
+    {
+        bool moved = false;
+        foreach (var p in map.items)
+        {
+            if (!p.followPlatform) continue;
+            p.SyncFollowPlatform();
+            moved = true;
+        }
+        return moved;
+    }
+
+    internal void OnSpringConsumed()
+    {
+        foreach (var p in map.items)
+            if (p.kind == LinkPiece.Diamond && p.reusable && p.active)
+                p.rearmPending = true;
+    }
+
+    internal static void StepSwitch(LinkMapItem p, LinkTethers2D tethers, LinkSpringBonus2D spring)
+    {
+        bool timed = p.kind == LinkPiece.Square && p.holdSeconds > 0f;
+        if (p.active && timed)
+        {
+            p.holdRemaining = Mathf.Max(0f, p.holdRemaining - Time.fixedDeltaTime);
+            if (p.holdRemaining <= 0f)
+            {
+                p.Signal(false);
+                p.waitingRelease = true;
+            }
+        }
+        if (!p.rearmPending && !p.waitingRelease && (p.active || !p.Powered)) return;
+        for (int i = 0; i < LinkTethers2D.Count; i++)
+        {
+            var part = (LinkPart)i;
+            if (!tethers.IsOut(part) || !p.Accept(part) || !p.Over(tethers.ProjectileCollider(part))) continue;
+            if (p.waitingRelease || p.rearmPending) return;
+            p.Signal(true);
+            if (timed) p.holdRemaining = p.holdSeconds;
+            if (p.kind == LinkPiece.Diamond) spring.Activate(allowReuse: true);
+            return;
+        }
+        if (p.rearmPending) p.Signal(false);
+        p.waitingRelease = p.rearmPending = false;
     }
 
     internal bool Step(LinkBody2D bodies, LinkTethers2D tethers, LinkSpringBonus2D spring, bool reel)
@@ -133,15 +184,7 @@ internal sealed class LinkPrefabMapRunner
                     break;
                 case LinkPiece.Square:
                 case LinkPiece.Diamond:
-                    if (p.active || !p.Powered) break;
-                    for (int i = 0; i < LinkTethers2D.Count; i++)
-                    {
-                        var part = (LinkPart)i;
-                        if (!tethers.IsOut(part) || !p.Accept(part) || !p.Over(tethers.ProjectileCollider(part))) continue;
-                        p.Signal(true);
-                        if (p.kind == LinkPiece.Diamond) spring.Activate();
-                        break;
-                    }
+                    StepSwitch(p, tethers, spring);
                     break;
                 case LinkPiece.Hexagon:
                 case LinkPiece.Circle:
@@ -154,9 +197,14 @@ internal sealed class LinkPrefabMapRunner
                     break;
                 case LinkPiece.PressurePlate:
                     if (p.Powered) p.StepPressurePlate(bodies, tethers, reel);
+                    else
+                    {
+                        p.Release();
+                        if (!p.latch) p.Signal(p.Hold(false));
+                    }
                     break;
                 case LinkPiece.SplitPad:
-                    p.Signal((p.active && p.latch) || (p.Powered && bodies.Form == p.form && bodies.IsGrounded(p.owner) && p.Over(bodies.Collider(p.owner))));
+                    p.Signal((p.active && p.latch) || p.Hold(p.Powered && bodies.Form == p.form && bodies.IsGrounded(p.owner) && p.Over(bodies.Collider(p.owner))));
                     break;
             }
         }
@@ -172,6 +220,11 @@ internal sealed class LinkPrefabMapRunner
             if (p.deployFrom) p.UpdateLanding();
             if (p.kind == LinkPiece.SplitPad && HasWaistRelay) p.gameObject.SetActive(p.form == Required);
             if (p.kind == LinkPiece.MovingPlatform) p.StepMovingPlatform(bodies);
+        }
+        if (SyncFollowers()) Physics2D.SyncTransforms();
+        foreach (var p in map.items)
+        {
+            if (p.holdSeconds > 0f) p.UpdateCountdown();
             if (p.kind == LinkPiece.Gate)
                 p.StepGate(bodies, tethers, allowOpen: p != map.mainGate || mainGateCondition);
         }
