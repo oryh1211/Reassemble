@@ -434,7 +434,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
             return;
         }
         ui.DrawSignals(demoLevel, cameraRig, bodies, mapSignalsEnabled);
-        cameraRig.DrawDivider();
+        cameraRig.DrawDivider(ui.Style);
         ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount,
             SignalButtonFade, mapSignalsEnabled, OverSignalButton);
     }

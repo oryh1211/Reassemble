@@ -77,7 +77,20 @@ internal sealed class LinkSplitCamera2D
     internal Color Sky => sky;
     private float wide;
     private bool fixedPrologueFocus;
-    public void ResetLayout() { progress = wide = 0; layout = LinkForm.Whole; }
+    private const float Tilt = 2.6f;
+    private const float NarrationDuration = 2.0f;
+    private readonly GUIContent narration = new GUIContent(LinkTextCatalog.SplitNarration);
+    private bool wasOpening, headView;
+    private float openingAge;
+
+    public void ResetLayout()
+    {
+        progress = wide = openingAge = 0f;
+        layout = LinkForm.Whole;
+        wasOpening = headView = false;
+        if (secondary) secondary.enabled = false;
+    }
+
     public void SetSky(int artTheme, bool prologueFocus, float dt, float approach)
     {
         if (!secondary || !primary) return;
@@ -118,11 +131,14 @@ internal sealed class LinkSplitCamera2D
         if (!follow || primary == null || secondary == null)
             return;
 
+        headView = false;
         bool wantSplit = form != LinkForm.Whole;
         if (wantSplit && progress <= 0f)
             layout = form;
 
         bool opening = wantSplit && layout == form;
+        openingAge = opening && wasOpening ? openingAge + deltaTime : 0f;
+        wasOpening = opening;
         progress = Mathf.MoveTowards(progress, opening ? 1f : 0f, deltaTime / Mathf.Max(0.01f, duration));
         if (opening)
             lastSecondary = b;
@@ -173,6 +189,8 @@ internal sealed class LinkSplitCamera2D
     internal void HeadView(Vector2 pos)
     {
         if(!follow || !secondary) return;
+        // The previous split direction can still be stored while the cameras merge.
+        headView = true;
         secondary.enabled=true;
         secondary.rect=new Rect(.68f,.604f,.305f,.305f);
         Place(secondary,pos+Vector2.right*.6f);
@@ -207,17 +225,166 @@ internal sealed class LinkSplitCamera2D
         camera.orthographicSize = Mathf.Max(0.6f, (viewSize + wide*1.15f + zoom) * Mathf.Max(0.001f, camera.rect.height));
     }
 
-    public void DrawDivider()
+    public void DrawDivider(LinkUIStyle uiStyle = null)
     {
-        if (secondary == null || !secondary.enabled)
+        if (Event.current.type != EventType.Repaint || secondary == null || !secondary.enabled)
             return;
-        Rect edge = layout == LinkForm.Waist
-            ? new Rect(0f, (1f - primary.rect.yMin) * Screen.height - 3f, Screen.width, 6f)
-            : new Rect(primary.rect.xMax * Screen.width - 3f, 0f, 6f, Screen.height);
-        Color previous = GUI.color;
-        GUI.color = LinkPalette.Divider;
-        GUI.DrawTexture(edge, Texture2D.whiteTexture);
-        GUI.color = previous;
+
+        Color previousColor = GUI.color;
+        Matrix4x4 previousMatrix = GUI.matrix;
+        float scale = LinkUIStyle.HudScale;
+
+        try
+        {
+            if (headView)
+            {
+                DrawInsetFrame(secondary.pixelRect, scale);
+                return;
+            }
+
+            float openReveal = Mathf.Clamp01(progress * 4f);
+            float bounce = wasOpening && openingAge < 0.22f
+                ? 1f + 0.35f * Mathf.Sin(Mathf.Clamp01(openingAge / 0.22f) * Mathf.PI) * (1f - openingAge / 0.22f)
+                : 1f;
+            float outer = Mathf.Max(8f, 16f * scale * bounce * openReveal);
+            float inner = Mathf.Max(4f, 9f * scale * bounce * openReveal);
+
+            if (layout == LinkForm.Waist)
+            {
+                float splitY = (1f - primary.rect.yMin) * Screen.height;
+                DrawGutterBar(new Vector2(Screen.width * 0.5f, splitY), Screen.width + 16f, outer, inner, 0f, horizontal: true);
+                if (uiStyle != null && wasOpening && openingAge < NarrationDuration && progress > 0.25f)
+                    DrawNarration(uiStyle, new Vector2(18f * scale, splitY + 14f * scale), scale);
+            }
+            else
+            {
+                float splitX = primary.rect.xMax * Screen.width;
+                float span = Mathf.Sqrt(Screen.width * Screen.width + Screen.height * Screen.height) + outer * 2f;
+                // Mask the straight viewport seam under the slanted ink frame so no sliver bleeds past the gutter.
+                DrawVerticalSeamMask(splitX, outer, Tilt);
+                DrawGutterBar(new Vector2(splitX, Screen.height * 0.5f), span, outer, inner, Tilt, horizontal: false);
+                if (uiStyle != null && wasOpening && openingAge < NarrationDuration && progress > 0.25f)
+                {
+                    float topY = 20f * scale;
+                    float slantAtTop = (Screen.height * 0.5f - topY) * Mathf.Tan(Tilt * Mathf.Deg2Rad);
+                    float maxRight = Screen.width - 172f * scale;
+                    float boxW = 152f * scale;
+                    float leftX = Mathf.Min(splitX + slantAtTop + outer * 0.5f + 12f * scale, maxRight - boxW);
+                    DrawNarration(uiStyle, new Vector2(Mathf.Max(splitX + outer * 0.5f + 6f * scale, leftX), topY), scale);
+                }
+            }
+        }
+        finally
+        {
+            GUI.matrix = previousMatrix;
+            GUI.color = previousColor;
+        }
+    }
+
+    private static void DrawVerticalSeamMask(float splitX, float outer, float angle)
+    {
+        float halfH = Screen.height * 0.5f;
+        float tan = Mathf.Tan(angle * Mathf.Deg2Rad);
+        float pad = outer * 0.35f;
+        const int bands = 18;
+        float bandH = Screen.height / (float)bands;
+        GUI.color = LinkPalette.Ink;
+        for (int i = 0; i < bands; i++)
+        {
+            float y0 = i * bandH;
+            float yMid = y0 + bandH * 0.5f;
+            float slantedX = splitX + (halfH - yMid) * tan;
+            float minX = Mathf.Min(splitX - pad, slantedX - outer * 0.45f);
+            float maxX = Mathf.Max(splitX + pad, slantedX + outer * 0.45f);
+            GUI.DrawTexture(new Rect(minX, y0 - 0.5f, maxX - minX, bandH + 1f), Texture2D.whiteTexture);
+        }
+    }
+
+    private static void DrawGutterBar(Vector2 pivot, float length, float outer, float inner, float angle, bool horizontal)
+    {
+        Matrix4x4 saved = GUI.matrix;
+        if (Mathf.Abs(angle) > 0.01f)
+            GUIUtility.RotateAroundPivot(angle, pivot);
+
+        Rect outerRect = horizontal
+            ? new Rect(pivot.x - length * 0.5f, pivot.y - outer * 0.5f, length, outer)
+            : new Rect(pivot.x - outer * 0.5f, pivot.y - length * 0.5f, outer, length);
+        Rect innerRect = horizontal
+            ? new Rect(pivot.x - length * 0.5f, pivot.y - inner * 0.5f, length, inner)
+            : new Rect(pivot.x - inner * 0.5f, pivot.y - length * 0.5f, inner, length);
+
+        GUI.color = LinkPalette.Ink;
+        GUI.DrawTexture(outerRect, Texture2D.whiteTexture);
+        GUI.color = LinkPalette.Paper;
+        GUI.DrawTexture(innerRect, Texture2D.whiteTexture);
+        GUI.matrix = saved;
+    }
+
+    private static void DrawInsetFrame(Rect pixelRect, float scale)
+    {
+        Rect inset = new Rect(pixelRect.x, Screen.height - pixelRect.yMax, pixelRect.width, pixelRect.height);
+        float outer = Mathf.Max(6f, 10f * scale);
+        float mid = Mathf.Max(3f, 5f * scale);
+        float edge = Mathf.Max(2f, 2.5f * scale);
+
+        DrawBorder(inset, outer, LinkPalette.Ink);
+        DrawBorder(inset, outer - edge, LinkPalette.Paper);
+        DrawBorder(inset, Mathf.Max(1.5f, outer - edge - mid), LinkPalette.Ink);
+    }
+
+    private static void DrawBorder(Rect r, float thickness, Color color)
+    {
+        GUI.color = color;
+        GUI.DrawTexture(new Rect(r.x - thickness, r.y - thickness, r.width + thickness * 2f, thickness), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(r.x - thickness, r.yMax, r.width + thickness * 2f, thickness), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(r.x - thickness, r.y, thickness, r.height), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(r.xMax, r.y, thickness, r.height), Texture2D.whiteTexture);
+    }
+
+    private void DrawNarration(LinkUIStyle uiStyle, Vector2 topLeft, float scale)
+    {
+        uiStyle.InitLettering();
+        uiStyle.EnsureMenuArt();
+
+        float enter = Mathf.Clamp01(openingAge / 0.12f);
+        float pop = enter < 0.7f
+            ? Mathf.Lerp(0.78f, 1.07f, enter / 0.7f)
+            : Mathf.Lerp(1.07f, 1f, (enter - 0.7f) / 0.3f);
+        float fadeOut = openingAge > NarrationDuration - 0.25f
+            ? Mathf.Clamp01((NarrationDuration - openingAge) / 0.25f)
+            : 1f;
+        if (fadeOut <= 0.01f)
+            return;
+
+        float w = 152f * scale;
+        float h = 38f * scale;
+        Rect rect = new Rect(topLeft.x, topLeft.y, w, h);
+        Vector2 center = rect.center;
+
+        Matrix4x4 saved = GUI.matrix;
+        GUI.matrix = saved
+            * Matrix4x4.Translate(new Vector3(center.x, center.y, 0f))
+            * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, -2.5f))
+            * Matrix4x4.Scale(new Vector3(pop, pop, 1f))
+            * Matrix4x4.Translate(new Vector3(-center.x, -center.y, 0f));
+
+        float pad = 4f * scale;
+        GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, fadeOut);
+        GUI.DrawTexture(new Rect(rect.x - pad, rect.y - pad, rect.width + pad * 2f, rect.height + pad * 2f), uiStyle.Shard);
+        GUI.color = LinkPalette.WithAlpha(LinkPalette.Paper, fadeOut);
+        GUI.DrawTexture(rect, uiStyle.Shard);
+
+        GUIStyle label = uiStyle.Label;
+        FontStyle oldStyle = label.fontStyle;
+        int oldSize = label.fontSize;
+        label.fontStyle = FontStyle.Bold;
+        label.fontSize = Mathf.Max(1, Mathf.RoundToInt(19f * scale));
+        GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, fadeOut);
+        GUI.Label(rect, narration, label);
+        label.fontStyle = oldStyle;
+        label.fontSize = oldSize;
+
+        GUI.matrix = saved;
     }
 
     public void Restore()

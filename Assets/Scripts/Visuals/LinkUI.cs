@@ -12,6 +12,7 @@ internal sealed partial class LinkUI
     internal static int Slots => Mathf.Min(10, LinkLevelCatalog.SelectableCount - 10 * Sheet);
 
     private readonly LinkUIStyle style = new LinkUIStyle();
+    internal LinkUIStyle Style => style;
     private readonly LinkQuipController quips = new LinkQuipController();
     private readonly LinkHudRenderer hud;
     private readonly LinkMenuRenderer menu;

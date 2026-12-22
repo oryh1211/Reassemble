@@ -5,6 +5,7 @@ internal static class LinkTextCatalog
 {
     internal static readonly string[] PartNames = { "头", "左手", "右手", "左腿", "右腿" };
 
+    internal const string SplitNarration = "与此同时——";
     internal const string TitleHeading = "五体投地";
     internal const string TitleTagline = "手脚散了，线还没断。";
     internal const string PauseHeading = "游戏暂停";
