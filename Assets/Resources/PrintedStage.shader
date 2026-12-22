@@ -1,9 +1,11 @@
 Shader "Wuti/PrintedStage"
 {
- Properties { [PerRendererData] _MainTex("Sprite",2D)="white"{} _Kind("Kind",Float)=0 _Chapter("Chapter",Float)=0 _Sky("Sky",Color)=(1,1,1,1)
+ Properties { [PerRendererData] _MainTex("Sprite",2D)="white"{} _Kind("Kind",Float)=0 _Chapter("Chapter",Float)=0 _Style("Style",Float)=0 _Sky("Sky",Color)=(1,1,1,1)
     _Ink("Ink",Vector)=(.059,.055,.086,1)
     _Paper("Paper",Vector)=(1,.976,.887,1)
     _Accent("Accent",Vector)=(.89,.135,.196,1)
+    _Accent2("Accent2",Vector)=(.086,.345,.667,1)
+    _DotScale("DotScale",Float)=1
  }
  SubShader
  {
@@ -21,9 +23,9 @@ Shader "Wuti/PrintedStage"
     o.world=mul(unity_ObjectToWorld,v.vertex).xy;
     o.local=v.vertex.xy+.5; return o;
  }
- float _Chapter,_Kind;
+ float _Chapter,_Kind,_Style,_DotScale;
  float4 _Sky;
- float4 _Ink,_Paper,_Accent;
+ float4 _Ink,_Paper,_Accent,_Accent2;
  #define black (_Ink.rgb)
  #define milk (_Paper.rgb)
  #define scarlet (_Accent.rgb)
@@ -47,6 +49,7 @@ Shader "Wuti/PrintedStage"
     return max(wall,max(roof,antenna));
  }
  #include "WutiCity.cginc"
+ #include "WutiStyles.cginc"
  float4 sky(float2 world){
     float2 cam=_WorldSpaceCameraPos.xy;
     float2 q=(world-cam)*.5/unity_OrthoParams.xy+.5;
@@ -63,36 +66,56 @@ Shader "Wuti/PrintedStage"
     if(_Chapter==0) sun+=float2(.146,-.094);
     if(_Chapter==5) sun+=float2(.25,-.09);
     float radius=.126+.022*cos(_Chapter);
+
+    // Plate 4: Cool-white streamlined future replaces the print sky entirely.
+    UNITY_BRANCH if(_Style>3.5){
+        return float4(GammaToLinearSpace(styleCyberSky(p,q,cam,sun,radius,_Accent2.rgb)),1);
+    }
+
     float d=length(sun);
     float angle=atan2(sun.y,sun.x+.000001);
     float ray=step(.79,frac(angle*3.1831+.025*_Chapter));
-    if(_Chapter==0 || _Chapter==5 || _Chapter==7) {
-       float ring=abs(frac(d*12)-.5);
-       c=lerp(c,milk,.82*step(ring,.035));
-       if(_Chapter==7 && abs(length(float2(sun.x,sun.y*2.6+sun.x))-.26)<.004) c=lerp(c,tone,.45);
+
+    UNITY_BRANCH if(_Style>2.5){
+        // Plate 3: Collage (Spider-Punk) — coarse dots & diagonal scissor-torn sky.
+        c=styleCollageSky(p,q,cam,sun,radius,grid,_Accent2.rgb);
+    }else if(_Style>1.5){
+        // Plate 2: Watercolor (Gwen Earth-65) — flowing pigment washes, zero halftone.
+        c=styleWatercolorSky(p,q,cam,sun,radius,hue,_Accent2.rgb);
+    }else{
+        if(_Chapter==0 || _Chapter==5 || _Chapter==7) {
+           float ring=abs(frac(d*12)-.5);
+           c=lerp(c,milk,.82*step(ring,.035));
+           if(_Chapter==7 && abs(length(float2(sun.x,sun.y*2.6+sun.x))-.26)<.004) c=lerp(c,tone,.45);
+        }
+        else if(_Chapter==3 || _Chapter==8) {
+           float bar=frac((p.y-.32*p.x)*24);
+           c=lerp(c,milk,.55*step(bar,.16)*smoothstep(.15,.62,d));
+        } else c=lerp(c,milk,ray*.6*smoothstep(.1,.45,d));
+        c=lerp(c,tone,.19*dots(grid*max(.4,_DotScale),.05+.24*saturate((q.y-.55)*2.5))*smoothstep(.45,.85,q.y));
+        if(d<radius+.009) c=lerp(c,milk,.78);
+        if(d<radius) c=lerp(milk,scarlet,.31+.18*dots(grid*max(.4,_DotScale),.29));
+        // Offset horizontal strokes cut into the sky disc like screen-printed clouds.
+        for(int j=0;j<4;j++){
+            float2 t=float2(frac((p.x+cam.x*.013)*.68+.26*j+_Chapter*.13)-.5,p.y-.105-.073*j);
+            t.x-=t.y*1.4;
+            float stroke=max(box(t,float2(.129,.005)),box(t-float2(.062,.016),float2(.093,.002)));
+            c=lerp(c,milk,.93*stroke);
+        }
+        UNITY_BRANCH if(_Style>.5){
+            c=styleGraffitiSkyOverlay(c,p,q,cam,sun,radius,_Accent2.rgb);
+        }
     }
-    else if(_Chapter==3 || _Chapter==8) {
-       float bar=frac((p.y-.32*p.x)*24);
-       c=lerp(c,milk,.55*step(bar,.16)*smoothstep(.15,.62,d));
-    } else c=lerp(c,milk,ray*.6*smoothstep(.1,.45,d));
-    c=lerp(c,tone,.19*dots(grid,.05+.24*saturate((q.y-.55)*2.5))*smoothstep(.45,.85,q.y));
-    if(d<radius+.009) c=lerp(c,milk,.78);
-    if(d<radius) c=lerp(milk,scarlet,.31+.18*dots(grid,.29));
-    // Offset horizontal strokes cut into the sky disc like screen-printed clouds.
-    for(int j=0;j<4;j++){
-        float2 t=float2(frac((p.x+cam.x*.013)*.68+.26*j+_Chapter*.13)-.5,p.y-.105-.073*j);
-        t.x-=t.y*1.4;
-        float stroke=max(box(t,float2(.129,.005)),box(t-float2(.062,.016),float2(.093,.002)));
-        c=lerp(c,milk,.93*stroke);
-    }
+
     // Independent parallax layers in both split-screen cameras.
+    float3 preCity=c;
     UNITY_BRANCH if(_Chapter>=9 && _Chapter<=18){
-        c=district(c,p,cam,hue,grid,_Chapter);
+        c=district(c,p,cam,hue,grid*max(.45,_DotScale),_Chapter);
     }else{
     if(_Chapter==4 || _Chapter==0){
         float z=p.x+.027*cam.x;
         float ridge=.108-abs(frac(z*1.7)-.5)*.39+.035*sin(z*24);
-        if(p.y<ridge) c=lerp(c,tone,.15+.09*dots(grid,.25));
+        if(p.y<ridge) c=lerp(c,tone,.15+.09*dots(grid*max(.45,_DotScale),.25));
     }
     if(_Chapter==2 || _Chapter==6){
         float x=frac(p.x*1.28+cam.x*.032)-.5;
@@ -108,19 +131,38 @@ Shader "Wuti/PrintedStage"
     town=float2(p.x*7+cam.x*.42,(p.y+.30)*8+cam.y*.29);
     float front=city(town,41+_Chapter*3,panes);
     c=lerp(c,lerp(hue,black,.25),front*(.95-.27*panes));
-    c=lerp(c,tone,.23*front*dots(grid,.21));
+    if(_DotScale>.05) c=lerp(c,tone,.23*front*dots(grid*_DotScale,.21));
     }
-    // A red corner, ink separator and tapered speed lines.
+    // Soften architectural silhouette into translucent pigment wash for Watercolor.
+    UNITY_BRANCH if(_Style>1.5 && _Style<2.5){
+        c=lerp(preCity,lerp(c,milk,.24),.56);
+    }
+
+    // Accent corner, ink separator and tapered speed lines.
     float cut=q.x+.29*q.y+.028*sin(_Chapter*2)-(_Chapter==8?.094:0);
+    if(_Style>2.5 && _Style<3.5) cut+=abs(frac(q.y*16.0)-.5)*.022;
     if(cut>1.10) {
-        float3 red=lerp(scarlet,black,.24*dots(grid*.73,.28));
-        c=cut<1.111 ? black : cut<1.118 ? milk : red;
+        UNITY_BRANCH if(_Style>1.5 && _Style<2.5){
+            float3 washCorner=lerp(c,lerp(milk,scarlet,.55),.62);
+            c=cut<1.108 ? lerp(c,black,.48) : washCorner;
+        }else if(_Style>2.5 && _Style<3.5){
+            float3 punkRed=lerp(scarlet,black,.32*dots(grid*.50,.32));
+            c=cut<1.114 ? black : cut<1.124 ? milk : punkRed;
+        }else{
+            float3 red=lerp(scarlet,black,.24*dots(grid*.73*max(.4,_DotScale),.28));
+            c=cut<1.111 ? black : cut<1.118 ? milk : red;
+        }
     }
     float slash=q.x+.61*q.y;
-    if(q.x>.57 && q.y>.78 && abs(slash-1.49)<.007*saturate((q.y-.78)*6)) c=black;
-    if(q.x>.57 && q.y>.84 && abs(slash-1.51)<.004) c=milk;
+    if(_Style<1.5 || _Style>2.5){
+        if(q.x>.57 && q.y>.78 && abs(slash-1.49)<.007*saturate((q.y-.78)*6)) c=black;
+        if(q.x>.57 && q.y>.84 && abs(slash-1.51)<.004) c=milk;
+    }
     if(q.y<.10+.025*q.x+.008*sin(q.x*17)){
-       c=black+float3(.047,.042,.048)*step(.6,frac((p.x+p.y)*21));
+       UNITY_BRANCH if(_Style>1.5 && _Style<2.5)
+           c=lerp(c,lerp(milk,_Accent2.rgb,.45),.55);
+       else
+           c=black+float3(.047,.042,.048)*step(.6,frac((p.x+p.y)*21));
     }
     return float4(GammaToLinearSpace(c),1);
  }
@@ -128,26 +170,10 @@ Shader "Wuti/PrintedStage"
     if(_Kind<.5)return sky(i.world);
     float2 uv=i.local;
     float2 w=i.world;
-    float3 col=black;
-    if(_Kind<1.5){
-        float t=1-uv.y;
-        float stripe=frac((w.x-w.y*.58)*1.85);
-        col+=.044*step(.53,stripe);
-        if(t<.18)col=black;
-        if(t>.065 && t<.128)col=milk;
-        if(t>.22 && t<.69)col+=.125*dots(w*8,.28);
-        if(t>.84)col=scarlet;
-        if(t>.94)col=black;
-        if(uv.x>.997 || uv.x<.003) col=black;
-    }else if(_Kind<2.5){
-        float stripe=frac((w.y-w.x*.72)*1.65);
-        if(abs(uv.x-.5)<.365) col=stripe>.48?scarlet:milk;
-    }else{
-        float stripe=frac((w.x+w.y*.65)*1.32);
-        col=lerp(scarlet,black,.25*dots(w*7,.3));
-        if(uv.y>.88)col=stripe>.52?black:scarlet;
-        if(uv.y>.977)col=black;
-    }
+    float3 col;
+    if(_Kind<1.5) col=styleFloor(uv,w,_Style,_Accent2.rgb);
+    else if(_Kind<2.5) col=styleGate(uv,w,_Style,_Accent2.rgb);
+    else col=styleHazard(uv,w,_Style,_Accent2.rgb);
     return float4(GammaToLinearSpace(col),1);
  }
  ENDCG

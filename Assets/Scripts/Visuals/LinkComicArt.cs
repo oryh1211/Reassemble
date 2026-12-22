@@ -64,8 +64,10 @@ internal sealed class LinkComicArt
 
     internal void Sync(int artTheme, Color color)
     {
+        LinkStylePlate plate = LinkStylePlate.ForTheme(artTheme);
+        LinkStylePlate.SetCurrent(plate);
         if (!Materials.Supported) return;
-        Materials.Sync(artTheme, color);
+        Materials.Sync(artTheme, color, plate);
         if (!lateIcon)
         {
             var icon = level.Find("Tutorial mechanism");
@@ -75,10 +77,14 @@ internal sealed class LinkComicArt
                 lateIcon = true;
             }
         }
-        foreach (var c in contours) c.Sync();
+        foreach (var c in contours) c.Sync(plate);
     }
 
-    internal void Dispose() => Materials.Dispose();
+    internal void Dispose()
+    {
+        LinkStylePlate.SetCurrent(LinkStylePlate.Print);
+        Materials.Dispose();
+    }
 
     internal static float InkNoise(int seed, int tick, int sample)
     {
@@ -108,6 +114,7 @@ internal sealed class LinkComicArt
         private readonly bool dark;
         private readonly int seed;
         private int boilTick = -1;
+        private LinkStylePlate lastPlate;
 
         internal Contour(SpriteRenderer sr, float width, bool darkEdge)
             : this(sr.transform, width, darkEdge)
@@ -142,19 +149,25 @@ internal sealed class LinkComicArt
             foreach (var edge in edges) edge.transform.SetParent(sr.transform, false);
         }
 
-        internal void Sync()
+        internal void Sync(LinkStylePlate plate)
         {
             if (!source || !source.gameObject.activeInHierarchy) return;
+            plate ??= LinkStylePlate.Print;
             var tr = source.transform;
-            int tick = Mathf.FloorToInt(Time.time * 10f);
+            int tick = plate.LineBoilHz > 0.01f ? Mathf.FloorToInt(Time.time * plate.LineBoilHz) : 0;
             if (frame == source.sprite && flip == source.flipX && visible == source.enabled &&
-                scale == tr.lossyScale && rotation == tr.rotation && tick == boilTick) return;
+                scale == tr.lossyScale && rotation == tr.rotation && tick == boilTick && lastPlate == plate) return;
             boilTick = tick;
+            lastPlate = plate;
             frame = source.sprite;
             flip = source.flipX;
             visible = source.enabled;
             scale = tr.lossyScale;
             rotation = tr.rotation;
+            float jitterMul = plate.JitterScale;
+            float widthMul = plate.ContourWidthScale;
+            Color edgeColor = dark ? plate.Ink : plate.Paper;
+            Color dropColor = dark ? plate.Paper : plate.Ink;
             for (int i = 0; i < edges.Length; i++)
             {
                 var r = edges[i];
@@ -162,13 +175,14 @@ internal sealed class LinkComicArt
                 if (!source.enabled) continue;
                 if (r.sprite != source.sprite) r.sprite = source.sprite;
                 r.flipX = source.flipX;
-                float x = InkNoise(seed, tick, i * 2);
-                float y = InkNoise(seed, tick, i * 2 + 1);
+                r.color = i == 8 ? dropColor : edgeColor;
+                float x = jitterMul > 0f ? InkNoise(seed, tick, i * 2) * jitterMul : 0f;
+                float y = jitterMul > 0f ? InkNoise(seed, tick, i * 2 + 1) * jitterMul : 0f;
                 Vector3 offset;
                 if (i == 8)
                 {
                     float jitter = dark ? 0.06f : 0.14f;
-                    offset = new Vector3(1.6f + x * jitter, -1.6f + y * jitter, 0f) * size;
+                    offset = new Vector3(1.6f + x * jitter, -1.6f + y * jitter, 0f) * (size * widthMul);
                 }
                 else
                 {
@@ -177,7 +191,7 @@ internal sealed class LinkComicArt
                     float shadowBias = Mathf.Clamp01(dir.x * 0.55f - dir.y * 0.85f);
                     float weight = Mathf.Lerp(0.88f, 1.28f, shadowBias);
                     float boil = 1f + y * (dark ? 0.08f : 0.15f);
-                    offset = dir * (size * weight * boil);
+                    offset = dir * (size * widthMul * weight * boil);
                 }
                 r.transform.localPosition = tr.InverseTransformVector(offset);
             }

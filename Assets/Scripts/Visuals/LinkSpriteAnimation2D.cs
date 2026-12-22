@@ -268,8 +268,8 @@ internal sealed class LinkSpriteAnimation2D
             }
 
             int rawFrame = Advance(index, pose, speed, airborne, driver.linearVelocity.y);
-            float stepInterval = index == 1 ? 1f / 8f : 1f / 12f;
-            if (poseChanged || !hasShown[index] || (!pose.IsJump && !pose.IsIdle && speed < 0.08f))
+            float stepInterval = LinkStylePlate.Current.StepInterval(index);
+            if (stepInterval <= 0f || poseChanged || !hasShown[index] || (!pose.IsJump && !pose.IsIdle && speed < 0.08f))
             {
                 shownFrame[index] = rawFrame;
                 stepClock[index] = 0f;

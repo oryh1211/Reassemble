@@ -10,6 +10,16 @@ internal sealed class LinkStageMaterials
     internal bool Supported => Sky != null;
 
     private int lastChapter = -1;
+    private LinkStylePlate lastPlate;
+
+    private static readonly int ChapterId = Shader.PropertyToID("_Chapter");
+    private static readonly int SkyId = Shader.PropertyToID("_Sky");
+    private static readonly int StyleId = Shader.PropertyToID("_Style");
+    private static readonly int InkId = Shader.PropertyToID("_Ink");
+    private static readonly int PaperId = Shader.PropertyToID("_Paper");
+    private static readonly int AccentId = Shader.PropertyToID("_Accent");
+    private static readonly int Accent2Id = Shader.PropertyToID("_Accent2");
+    private static readonly int DotScaleId = Shader.PropertyToID("_DotScale");
 
     internal LinkStageMaterials()
     {
@@ -31,16 +41,38 @@ internal sealed class LinkStageMaterials
         return mat;
     }
 
-    internal void Sync(int artTheme, Color skyColor)
+    internal void Sync(int artTheme, Color skyColor, LinkStylePlate plate = null)
     {
         if (!Supported) return;
+        plate ??= LinkStylePlate.ForTheme(artTheme);
         if (lastChapter != artTheme)
         {
             lastChapter = artTheme;
-            Sky.SetFloat("_Chapter", artTheme);
-            Floor.SetFloat("_Chapter", artTheme);
+            Sky.SetFloat(ChapterId, artTheme);
+            Floor.SetFloat(ChapterId, artTheme);
+            Gate.SetFloat(ChapterId, artTheme);
+            Hazard.SetFloat(ChapterId, artTheme);
         }
-        Sky.SetColor("_Sky", skyColor);
+        if (lastPlate != plate)
+        {
+            lastPlate = plate;
+            ApplyPlate(Sky, plate);
+            ApplyPlate(Floor, plate);
+            ApplyPlate(Gate, plate);
+            ApplyPlate(Hazard, plate);
+        }
+        Sky.SetColor(SkyId, skyColor);
+    }
+
+    private static void ApplyPlate(Material mat, LinkStylePlate plate)
+    {
+        if (!mat || plate == null) return;
+        mat.SetFloat(StyleId, plate.ShaderStyleId);
+        mat.SetVector(InkId, LinkPalette.ShaderGamma(plate.Ink));
+        mat.SetVector(PaperId, LinkPalette.ShaderGamma(plate.Paper));
+        mat.SetVector(AccentId, LinkPalette.ShaderGamma(plate.Accent));
+        mat.SetVector(Accent2Id, LinkPalette.ShaderGamma(plate.Accent2));
+        mat.SetFloat(DotScaleId, plate.DotScale);
     }
 
     internal void ApplyToMapItem(LinkMapItem item)
