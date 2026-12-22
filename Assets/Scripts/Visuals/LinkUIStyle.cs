@@ -12,6 +12,7 @@ internal sealed class LinkUIStyle
     private GUIStyle label;
     private Texture2D badge, bubble, dot, grain, shard;
 
+    internal Font Font => font;
     internal GUIStyle Label => label;
     internal Texture2D Badge => badge ? badge : (badge = Paper(190, 104, true));
     internal Texture2D Bubble => bubble ? bubble : (bubble = Paper(896, 152, false));

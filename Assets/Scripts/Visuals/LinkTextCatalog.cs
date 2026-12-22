@@ -75,9 +75,12 @@ internal sealed class LinkQuipController
         "我感觉有点左右脑互搏！", "我裂开了，还是中分！", "我跟自己五五开！");
 
     private string text;
+    private float shownAt;
     private float until;
 
     internal string ActiveText => text != null && Time.time < until ? text : null;
+    internal float ShownAt => shownAt;
+    internal float Remaining => Mathf.Max(0f, until - Time.time);
 
     internal void OnThrown(LinkPart part)
     {
@@ -100,7 +103,8 @@ internal sealed class LinkQuipController
     internal void Complain(string line)
     {
         text = line;
-        until = Time.time + 3.1f;
+        shownAt = Time.time;
+        until = shownAt + 3.1f;
     }
 
     internal void Clear() => text = null;
@@ -108,6 +112,7 @@ internal sealed class LinkQuipController
     private void Show(QuipPool pool)
     {
         text = pool.Pick(random);
-        until = Time.time + 1.8f;
+        shownAt = Time.time;
+        until = shownAt + 1.8f;
     }
 }

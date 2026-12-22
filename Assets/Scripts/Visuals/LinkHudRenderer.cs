@@ -80,24 +80,57 @@ internal sealed class LinkHudRenderer
         string activeQuip = quips.ActiveText;
         if (activeQuip != null && !level.Complete && !prologue)
         {
-            Texture2D shard = style.Shard;
-            if (quiet) y += 40 * scale;
-            float w = 66 + activeQuip.Length * 24;
-            float left = 460 - w / 2f;
-            GUI.color = LinkUIStyle.Black;
-            GUI.DrawTexture(new Rect(x + (left - 5) * scale, y - 19 * scale, (w + 10) * scale, 55 * scale), shard);
-            GUI.color = LinkUIStyle.Red;
-            GUI.DrawTexture(new Rect(x + left * scale, y - 15 * scale, w * scale, 46 * scale), shard);
+            float quipAge = Mathf.Max(0f, Time.time - quips.ShownAt);
+            float enter = Mathf.Clamp01(quipAge / 0.13f);
+            float ease = 1f - Mathf.Pow(1f - enter, 3f);
+            float fade = quips.Remaining < 0.20f ? Mathf.Clamp01(quips.Remaining / 0.20f) : 1f;
+
+            float qy = quiet ? y + 40 * scale : y;
+            float w = 68 + activeQuip.Length * 24;
+            float left = (quiet ? 515f : 565f) - w * 0.5f;
+            left = Mathf.Clamp(left, 220f, 830f - w);
+            float slideX = (1f - ease) * 140f * scale;
+            float angle = Mathf.Lerp(-8f, -3.5f, ease);
+
+            Rect banner = new Rect(x + left * scale + slideX, qy - 16 * scale, w * scale, 46 * scale);
+            Vector2 center = banner.center;
+            float pad = 4.5f * scale;
+
+            GUI.matrix = previous
+                * Matrix4x4.Translate(new Vector3(center.x, center.y, 0f))
+                * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, angle))
+                * Matrix4x4.Translate(new Vector3(-center.x, -center.y, 0f));
+
+            // Thick black border + scarlet cut-paper banner + two crisp black comic corner brackets (⌜ ⌝)
+            GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, fade);
+            GUI.DrawTexture(new Rect(banner.x - pad, banner.y - pad, banner.width + pad * 2f, banner.height + pad * 2f), style.Shard);
+            GUI.color = LinkPalette.WithAlpha(LinkPalette.Scarlet, fade);
+            GUI.DrawTexture(banner, style.Shard);
+            DrawCornerBrackets(banner, scale, fade);
+
             label.fontStyle = FontStyle.Bold;
-            Text(new Rect(left, -14, w, 44), 24, activeQuip, Color.white, -2);
+            label.fontSize = Mathf.Max(1, Mathf.RoundToInt(23 * scale));
+            textContent.text = activeQuip;
+            float measured = label.CalcSize(textContent).x;
+            if (measured > banner.width - 18f * scale)
+                label.fontSize = Mathf.Max(1, Mathf.FloorToInt(label.fontSize * (banner.width - 18f * scale) / measured));
+            GUI.color = LinkPalette.WithAlpha(LinkPalette.Paper, fade);
+            GUI.Label(banner, textContent, label);
+            GUI.matrix = previous;
         }
 
-        // Top-left chapter badge.
+        // Top-left chapter badge with outlined big title.
         x = 13 * scale;
         y = 10 * scale;
+        GUI.color = Color.white;
         GUI.DrawTexture(new Rect(x, y, 190 * scale, 104 * scale), style.Badge);
         label.fontStyle = FontStyle.Bold;
-        Text(new Rect(28, 16, 126, 60), 39, level.Title, Color.white, -7);
+        float outOff = 2.4f;
+        Text(new Rect(28 - outOff, 16, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
+        Text(new Rect(28 + outOff, 16, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
+        Text(new Rect(28, 16 - outOff, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
+        Text(new Rect(28, 16 + outOff, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
+        Text(new Rect(28, 16, 126, 60), 39, level.Title, LinkPalette.Paper, -7);
         GUI.color = LinkUIStyle.Red;
         GUI.DrawTexture(new Rect(x + 114 * scale, y + 76 * scale, 68 * scale, 29 * scale), style.Shard);
         Text(new Rect(116, 75, 62, 30), 18, level.BadgeText, LinkUIStyle.PaperWhite, -3);
@@ -139,5 +172,25 @@ internal sealed class LinkHudRenderer
         }
 
         GUI.color = old;
+    }
+
+    private static void DrawCornerBrackets(Rect banner, float scale, float alpha)
+    {
+        float t = Mathf.Max(2f, 2.8f * scale);
+        float leg = 14f * scale;
+        float gap = 9f * scale;
+        GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, alpha);
+
+        // Top-left comic accent bracket (⌜)
+        float lx = banner.x - gap;
+        float ly = banner.y - gap * 0.7f;
+        GUI.DrawTexture(new Rect(lx, ly, leg, t), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(lx, ly, t, leg), Texture2D.whiteTexture);
+
+        // Top-right comic accent bracket (⌝)
+        float rx = banner.xMax + gap;
+        float ry = banner.y - gap * 0.7f;
+        GUI.DrawTexture(new Rect(rx - leg, ry, leg, t), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(rx - t, ry, t, leg), Texture2D.whiteTexture);
     }
 }

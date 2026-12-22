@@ -3,9 +3,18 @@ using UnityEngine;
 // Renders Title, Level Select, and Pause menus and provides hit-testing for menu buttons.
 internal sealed class LinkMenuRenderer
 {
+    private static readonly string[] TitleChars = { "五", "体", "投", "地" };
     private readonly LinkUIStyle style;
+    private readonly LinkOnomatopoeia sfx;
+    private LinkPage lastPage = LinkPage.Play;
+    private int lastCursor = -1;
+    private float cursorChangedAt;
 
-    internal LinkMenuRenderer(LinkUIStyle style) => this.style = style;
+    internal LinkMenuRenderer(LinkUIStyle style, LinkOnomatopoeia sfx)
+    {
+        this.style = style;
+        this.sfx = sfx;
+    }
 
     internal static Rect ButtonArea(LinkPage page, int i)
     {
@@ -41,6 +50,20 @@ internal sealed class LinkMenuRenderer
         Matrix4x4 original = GUI.matrix;
         Color tint = GUI.color;
         bool pause = page == LinkPage.Pause;
+        float now = Time.unscaledTime;
+        if (page != lastPage)
+        {
+            lastPage = page;
+            lastCursor = cursor;
+            cursorChangedAt = now - 0.14f;
+        }
+        else if (cursor != lastCursor)
+        {
+            lastCursor = cursor;
+            cursorChangedAt = now;
+        }
+        float cursorAnim = Mathf.Clamp01((now - cursorChangedAt) / 0.14f);
+        float cursorEase = 1f - Mathf.Pow(1f - cursorAnim, 3f);
 
         GUI.color = pause ? LinkPalette.WithAlpha(LinkPalette.Ink, .78f) : LinkUIStyle.PaperWhite;
         GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
@@ -66,6 +89,14 @@ internal sealed class LinkMenuRenderer
             GUI.Label(r, str, label);
             GUI.matrix = canvas;
         }
+        void OutlinedWord(Rect r, string str, int size, Color fill, Color outline, float thickness, float angle = 0)
+        {
+            Word(new Rect(r.x - thickness, r.y, r.width, r.height), str, size, outline, angle);
+            Word(new Rect(r.x + thickness, r.y, r.width, r.height), str, size, outline, angle);
+            Word(new Rect(r.x, r.y - thickness, r.width, r.height), str, size, outline, angle);
+            Word(new Rect(r.x, r.y + thickness, r.width, r.height), str, size, outline, angle);
+            Word(r, str, size, fill, angle);
+        }
         void Line(float x, float y, float u, float v, float w, Color c)
         {
             float len = Mathf.Sqrt((x - u) * (x - u) + (y - v) * (y - v));
@@ -84,32 +115,79 @@ internal sealed class LinkMenuRenderer
 
         if (page == LinkPage.Title)
         {
-            // Five separated pieces on tethers, matching the opening tableau.
-            Line(968, 332, 1036, 116, 6, LinkUIStyle.Black);
-            Line(948, 346, 810, 246, 6, LinkUIStyle.Black);
-            Line(973, 364, 1190, 281, 6, LinkUIStyle.Black);
-            Line(931, 412, 754, 566, 6, LinkUIStyle.Black);
-            Line(950, 420, 1064, 584, 6, LinkUIStyle.Black);
-            Shape(new Rect(955, 43, 159, 159), LinkUIStyle.PaperWhite, 0, dot);
-            Shape(new Rect(966, 54, 137, 137), LinkUIStyle.Black, 0, dot);
-            void Part(float x, float y, float w, float h, float a)
+            // Five separated pieces floating at 12fps (on twos) with ghost silhouettes and motion arcs.
+            float step = Mathf.Floor(now * 12f) / 12f;
+            Vector2 Bob(float phase, float ampX, float ampY) =>
+                new Vector2(Mathf.Sin(step * 1.9f + phase) * ampX, Mathf.Sin(step * 2.6f + phase * 1.3f) * ampY);
+
+            Vector2 torso = new Vector2(956f, 369f) + Bob(0.0f, 3.5f, 5.5f);
+            Vector2 head = new Vector2(1034.5f, 122.5f) + Bob(0.9f, 4.5f, 7.0f);
+            Vector2 leftArm = new Vector2(798f, 222f) + Bob(1.8f, 5.5f, 6.5f);
+            Vector2 rightArm = new Vector2(1183f, 253f) + Bob(2.6f, 5.0f, 6.0f);
+            Vector2 leftLeg = new Vector2(750f, 568f) + Bob(3.5f, 4.5f, 7.0f);
+            Vector2 rightLeg = new Vector2(1065f, 581f) + Bob(4.4f, 5.0f, 6.5f);
+
+            float torsoA = 16f + Mathf.Sin(step * 1.8f) * 2.2f;
+            float leftArmA = -37f + Mathf.Sin(step * 2.1f + 1.2f) * 3.5f;
+            float rightArmA = 28f + Mathf.Sin(step * 2.0f + 2.1f) * 3.5f;
+            float leftLegA = 42f + Mathf.Sin(step * 1.9f + 3.0f) * 3.0f;
+            float rightLegA = -24f + Mathf.Sin(step * 2.2f + 4.0f) * 3.0f;
+
+            Line(torso.x + 12f, torso.y - 37f, head.x, head.y, 6, LinkUIStyle.Black);
+            Line(torso.x - 8f, torso.y - 23f, leftArm.x, leftArm.y, 6, LinkUIStyle.Black);
+            Line(torso.x + 17f, torso.y - 5f, rightArm.x, rightArm.y, 6, LinkUIStyle.Black);
+            Line(torso.x - 25f, torso.y + 43f, leftLeg.x, leftLeg.y, 6, LinkUIStyle.Black);
+            Line(torso.x - 6f, torso.y + 51f, rightLeg.x, rightLeg.y, 6, LinkUIStyle.Black);
+
+            // Offset paper-white ghost silhouettes behind floating limbs
+            void Part(Vector2 p, float w, float h, float a, bool ghost)
             {
-                Shape(new Rect(x - w / 2f - 7, y - h / 2f - 7, w + 14, h + 14), LinkUIStyle.PaperWhite, a);
-                Shape(new Rect(x - w / 2f, y - h / 2f, w, h), LinkUIStyle.Black, a);
+                if (ghost)
+                    Shape(new Rect(p.x - w / 2f + 9f, p.y - h / 2f + 7f, w, h), LinkPalette.WithAlpha(LinkPalette.Paper, 0.85f), a);
+                Shape(new Rect(p.x - w / 2f - 7, p.y - h / 2f - 7, w + 14, h + 14), LinkUIStyle.PaperWhite, a);
+                Shape(new Rect(p.x - w / 2f, p.y - h / 2f, w, h), LinkUIStyle.Black, a);
             }
-            Part(956, 369, 102, 147, 16);
-            Part(798, 222, 43, 130, -37);
-            Part(1183, 253, 43, 130, 28);
-            Part(750, 568, 49, 149, 42);
-            Part(1065, 581, 49, 149, -24);
+
+            // Motion arcs around floating head & limbs
+            void MotionArc(float cx, float cy, float len, float a)
+            {
+                Shape(new Rect(cx - len * 0.5f, cy - 3.5f, len, 7f), LinkUIStyle.Black, a);
+                Shape(new Rect(cx - len * 0.44f, cy - 1.5f, len * 0.88f, 3f), LinkUIStyle.PaperWhite, a);
+            }
+
+            Shape(new Rect(head.x - 79.5f, head.y - 79.5f, 159, 159), LinkUIStyle.PaperWhite, 0, dot);
+            Shape(new Rect(head.x - 68.5f, head.y - 68.5f, 137, 137), LinkUIStyle.Black, 0, dot);
+            MotionArc(head.x - 66f, head.y - 68f, 38f, -44f);
+            MotionArc(head.x + 68f, head.y + 62f, 36f, -44f);
+
+            Part(torso, 102, 147, torsoA, ghost: true);
+            Part(leftArm, 43, 130, leftArmA, ghost: true);
+            Part(rightArm, 43, 130, rightArmA, ghost: true);
+            Part(leftLeg, 49, 149, leftLegA, ghost: true);
+            Part(rightLeg, 49, 149, rightLegA, ghost: true);
+
+            MotionArc(leftArm.x - 24f, leftArm.y + 64f, 32f, 46f);
+            MotionArc(rightLeg.x + 36f, rightLeg.y - 68f, 30f, 34f);
+
+            // Cut-paper title frame + outlined & scarlet-offset print heading
             Shape(new Rect(70, 75, 612, 228), LinkUIStyle.Black, -6, shard);
             Shape(new Rect(85, 86, 579, 200), LinkUIStyle.PaperWhite, -6, shard);
-            for (int i = 0; i < LinkTextCatalog.TitleHeading.Length; i++)
+            for (int i = 0; i < TitleChars.Length; i++)
             {
                 Rect r = new Rect(107 + i * 127, 116 - i * 17, 157, 180);
                 float a = i % 2 == 0 ? -11 : 4;
-                if (i == 2) Shape(new Rect(r.x + 8, r.y + 14, 137, 152), LinkUIStyle.Red, a);
-                Word(r, LinkTextCatalog.TitleHeading[i].ToString(), 116, i == 2 ? LinkUIStyle.PaperWhite : LinkUIStyle.Black, a);
+                string ch = TitleChars[i];
+                if (i == 2)
+                {
+                    Shape(new Rect(r.x + 12, r.y + 18, 137, 152), LinkUIStyle.Black, a);
+                    Shape(new Rect(r.x + 8, r.y + 14, 137, 152), LinkUIStyle.Red, a);
+                    OutlinedWord(r, ch, 116, LinkUIStyle.PaperWhite, LinkUIStyle.Black, 5f, a);
+                }
+                else
+                {
+                    Word(new Rect(r.x + 6, r.y + 7, r.width, r.height), ch, 116, LinkUIStyle.Red, a);
+                    Word(r, ch, 116, LinkUIStyle.Black, a);
+                }
             }
             Shape(new Rect(219, 278, 383, 49), LinkUIStyle.Black, -4, shard);
             Word(new Rect(219, 278, 383, 49), LinkTextCatalog.TitleTagline, 23, LinkUIStyle.PaperWhite, -4);
@@ -117,13 +195,14 @@ internal sealed class LinkMenuRenderer
         else if (pause)
         {
             Shape(new Rect(347, 119, 570, 150), LinkUIStyle.PaperWhite, -5, shard);
+            Word(new Rect(352, 124, 570, 150), LinkTextCatalog.PauseHeading, 72, LinkUIStyle.Red, -5);
             Word(new Rect(347, 119, 570, 150), LinkTextCatalog.PauseHeading, 72, LinkUIStyle.Black, -5);
             Word(new Rect(395, 536, 490, 54), level.NumberText + "   /   " + level.Title, 26, LinkUIStyle.PaperWhite);
         }
         else
         {
             Shape(new Rect(65, 29, 445, 107), LinkUIStyle.Black, -4, shard);
-            Word(new Rect(65, 29, 445, 107), LinkTextCatalog.SelectHeading, 55, LinkUIStyle.PaperWhite, -4);
+            OutlinedWord(new Rect(65, 29, 445, 107), LinkTextCatalog.SelectHeading, 55, LinkUIStyle.PaperWhite, LinkUIStyle.Black, 3f, -4);
             if (LinkUI.Sheets > 1)
                 Word(new Rect(840, 52, 338, 68), $"第 {LinkUI.Sheet + 1} / {LinkUI.Sheets} 页", 30, LinkUIStyle.PaperWhite);
         }
@@ -132,13 +211,33 @@ internal sealed class LinkMenuRenderer
         for (int i = 0; i < menuLimit; i++)
         {
             if (page == LinkPage.Select && i < LinkUI.BackSlot && i >= LinkUI.Slots) continue;
-            Rect r = ButtonArea(page, i);
+            Rect baseRect = ButtonArea(page, i);
             bool active = cursor == i;
-            float a = active ? -4f : -1f;
+            float shiftX = active ? Mathf.Lerp(-18f, 0f, cursorEase) : 0f;
+            float a = active ? Mathf.Lerp(-6.5f, -4f, cursorEase) : -1f;
+            Rect r = new Rect(baseRect.x + shiftX, baseRect.y, baseRect.width, baseRect.height);
             Color fg = active ? LinkUIStyle.Black : LinkUIStyle.PaperWhite;
+
+            if (active)
+            {
+                // Jagged scarlet cut-paper brush-in wedge slashing in from the left edge!
+                float sweep = Mathf.Lerp(0.15f, 1f, cursorEase);
+                float wedgeW = (page == LinkPage.Select && i < LinkUI.BackSlot ? 68f : 118f) * sweep;
+                float wx = r.x - wedgeW * 0.72f;
+                Shape(new Rect(wx - 4f, r.y + 8f, wedgeW + 12f, r.height - 14f), LinkUIStyle.Black, a - 1f, shard);
+                Shape(new Rect(wx, r.y + 10f, wedgeW + 6f, r.height - 18f), LinkUIStyle.Red, a - 1f, shard);
+                // Crisp tapered brush speed tails trailing left
+                Shape(new Rect(wx - 26f * sweep, r.y + 22f, 44f * sweep, 7f), LinkUIStyle.Red, a - 4f);
+                Shape(new Rect(wx - 36f * sweep, r.y + r.height * 0.50f, 52f * sweep, 9f), LinkUIStyle.Black, a + 2f);
+                Shape(new Rect(wx - 32f * sweep, r.y + r.height * 0.50f, 48f * sweep, 6f), LinkUIStyle.Red, a + 2f);
+                Shape(new Rect(wx - 18f * sweep, r.y + r.height - 26f, 34f * sweep, 6f), LinkUIStyle.Red, a - 6f);
+            }
+
             Shape(new Rect(r.x - 6, r.y - 5, r.width + 12, r.height + 12), LinkUIStyle.Black, a, shard);
             Shape(r, active ? LinkUIStyle.PaperWhite : LinkUIStyle.Black, a, shard);
-            if (active) Shape(new Rect(r.x - 13, r.y + 16, 27, r.height - 29), LinkUIStyle.Red, 9, shard);
+            if (active)
+                Shape(new Rect(r.x + r.width - 74f, r.y + r.height - 16f, 70f, 9f), LinkUIStyle.Red, a - 2f);
+
             if (page == LinkPage.Select && i < LinkUI.BackSlot)
             {
                 LinkLevelSpec spec = LinkLevelCatalog.GetSelectable(i + 10 * LinkUI.Sheet);
@@ -165,5 +264,13 @@ internal sealed class LinkMenuRenderer
 
         GUI.color = tint;
         GUI.matrix = original;
+
+        // Floating monochrome Japanese SFX `フワッ` near the floating title head (drawn in screen pixels).
+        if (page == LinkPage.Title && sfx != null)
+        {
+            Vector2 canvasOrigin = new Vector2((Screen.width - 1280f * s) * 0.5f, (Screen.height - 720f * s) * 0.5f);
+            Vector2 fuwaPos = canvasOrigin + new Vector2(892f * s, 136f * s);
+            sfx.DrawFloatingTitleWord(style, fuwaPos, s, now);
+        }
     }
 }

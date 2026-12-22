@@ -61,6 +61,9 @@ public sealed class LinkPlayer2D : MonoBehaviour
     internal const float SignalHintDelaySeconds = 120f;
     private float levelAttemptSeconds;
     private bool mapSignalsEnabled;
+    private bool prevHit;
+    private bool prevGateOpen;
+    private ulong prevActiveMapSwitchMask;
     private bool InMapAttempt => demoLevel && demoLevel.UsesPrefabMap && !demoLevel.Complete;
     private float SignalButtonFade => InMapAttempt && levelAttemptSeconds > SignalHintDelaySeconds
         ? Mathf.Clamp01((levelAttemptSeconds - SignalHintDelaySeconds) / 2.5f)
@@ -234,15 +237,22 @@ public sealed class LinkPlayer2D : MonoBehaviour
             ClearActions();
             return;
         }
-        if (reset || (demoLevel ? demoLevel.IsFallen(bodies) : bodies.Fallen) || (demoLevel != null && demoLevel.Step(bodies, tethers, input.Reel)))
+        bool manualReset = reset;
+        bool fallen = demoLevel ? demoLevel.IsFallen(bodies) : bodies.Fallen;
+        bool hazardHit = !manualReset && !fallen && demoLevel != null && demoLevel.Step(bodies, tethers, input.Reel);
+        if (manualReset || fallen || hazardHit)
         {
 #if UNITY_EDITOR
             EditorRouteFail?.Invoke("reset or fall");
 #endif
             ResetPlayer(false);
+            if (!manualReset)
+                ui.SpawnFallSfx(bodies.Body(0).position);
             ClearActions();
             return;
         }
+
+        EmitLevelSfx();
 
         if (demoLevel != null && demoLevel.Complete)
         {
@@ -269,15 +279,24 @@ public sealed class LinkPlayer2D : MonoBehaviour
         }
         bool formChanged = toggle != LinkForm.Whole &&
             bodies.TryToggle(toggle, tethers.HeadSeated, Slack, EffectiveRopeLimit);
-        if (formChanged && bodies.IsSplit)
+        if (formChanged)
         {
-            sound?.PlayAction(3, bodies.Form == LinkForm.Vertical, actionVolume);
-            ui.OnSplit(bodies.Form);
+            if (bodies.IsSplit)
+            {
+                sound?.PlayAction(3, bodies.Form == LinkForm.Vertical, actionVolume);
+                ui.OnSplit(bodies.Form);
+                ui.SpawnSplitSfx(bodies.Body(0).position, bodies.Form);
+            }
+            else
+            {
+                ui.SpawnJoinSfx(bodies.Body(0).position);
+            }
         }
         if (!formChanged && queuedPart.HasValue)
         {
             LinkPart part = queuedPart.Value;
-            Rigidbody2D owner = bodies.Body(tethers.Owner(part));
+            int ownerIndex = tethers.Owner(part);
+            Rigidbody2D owner = bodies.Body(ownerIndex);
             Vector2 origin = owner.position + tethers.LaunchOffset(part);
             Vector2 direction = AimDirection(part, origin, queuedTarget);
             bool isHead = part == LinkPart.Head;
@@ -286,6 +305,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
             {
                 sound?.PlayThrow(part, actionVolume);
                 ui.OnThrown(part);
+                ui.SpawnThrowSfx(part, origin, direction, ownerIndex);
             }
         }
         bool rolling = demoLevel && demoLevel.HeadRoute && !bodies.IsSplit && !tethers.HeadSeated && !input.Reel;
@@ -361,6 +381,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         levelAttemptSeconds = 0f;
         mapSignalsEnabled = false;
         ui.ClearQuip();
+        ui.ClearOnomatopoeia();
         tethers.Reset();
         bodies.Reset();
         tethers.RefreshMounts();
@@ -376,8 +397,74 @@ public sealed class LinkPlayer2D : MonoBehaviour
                 cameraRig.ResetLayout();
             }
         }
+        SyncLevelSfxState();
         selected = LinkPart.Head;
         view.Opening = demoLevel && demoLevel.IsPrologue;
+    }
+
+    private void SyncLevelSfxState()
+    {
+        prevHit = demoLevel && demoLevel.Hit;
+        prevGateOpen = demoLevel && demoLevel.GateOpen;
+        prevActiveMapSwitchMask = SampleActiveMapSwitchMask(out _);
+    }
+
+    private void EmitLevelSfx()
+    {
+        if (!demoLevel || demoLevel.IsPrologue) return;
+
+        bool hitNow = demoLevel.Hit;
+        bool gateNow = demoLevel.GateOpen;
+
+        if (demoLevel.UsesPrefabMap)
+        {
+            ulong maskNow = SampleActiveMapSwitchMask(out Vector2 newlyActivatedPos);
+            if ((maskNow & ~prevActiveMapSwitchMask) != 0UL)
+                ui.SpawnSwitchSfx(newlyActivatedPos);
+            prevActiveMapSwitchMask = maskNow;
+        }
+        else if (!prevHit && hitNow)
+        {
+            ui.SpawnSwitchSfx(demoLevel.Target);
+        }
+
+        if (!prevGateOpen && gateNow)
+        {
+            Vector2 gatePos = demoLevel.UsesPrefabMap && demoLevel.Map && demoLevel.Map.mainGate
+                ? demoLevel.Map.mainGate.Pos
+                : demoLevel.Current.Tutorial != null
+                    ? new Vector2(demoLevel.Current.Tutorial.GateX, 2.1f)
+                    : bodies.Body(0).position + Vector2.right * 2.5f;
+            ui.SpawnGateSfx(gatePos);
+        }
+
+        prevHit = hitNow;
+        prevGateOpen = gateNow;
+    }
+
+    private ulong SampleActiveMapSwitchMask(out Vector2 newlyActivatedPos)
+    {
+        newlyActivatedPos = Vector2.zero;
+        if (!demoLevel || !demoLevel.UsesPrefabMap || !demoLevel.Map || demoLevel.Map.items == null)
+            return 0UL;
+        ulong mask = 0UL;
+        int bit = 0;
+        var items = demoLevel.Map.items;
+        for (int i = 0; i < items.Length && bit < 64; i++)
+        {
+            var item = items[i];
+            if (!item) continue;
+            if (item.kind != LinkPiece.Square && item.kind != LinkPiece.Diamond && item.kind != LinkPiece.PressurePlate)
+                continue;
+            ulong flag = 1UL << bit++;
+            if (item.active)
+            {
+                mask |= flag;
+                if ((prevActiveMapSwitchMask & flag) == 0UL)
+                    newlyActivatedPos = item.Pos;
+            }
+        }
+        return mask;
     }
 
     internal void ClearActions()
@@ -435,6 +522,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         }
         ui.DrawSignals(demoLevel, cameraRig, bodies, mapSignalsEnabled);
         cameraRig.DrawDivider(ui.Style);
+        ui.DrawOnomatopoeia(cameraRig, bodies);
         ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount,
             SignalButtonFade, mapSignalsEnabled, OverSignalButton);
     }
