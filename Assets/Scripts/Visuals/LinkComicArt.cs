@@ -7,8 +7,8 @@ internal sealed class LinkComicArt
     private readonly List<Contour> contours = new List<Contour>();
     private readonly Transform level;
     private bool lateIcon;
-    private static readonly Color Ink = new Color32(15, 15, 21, 255);
-    private static readonly Color Cream = new Color32(255, 250, 232, 255);
+    private static readonly Color Ink = LinkPalette.Ink;
+    private static readonly Color Cream = LinkPalette.Paper;
 
     internal LinkStageMaterials Materials { get; } = new LinkStageMaterials();
 

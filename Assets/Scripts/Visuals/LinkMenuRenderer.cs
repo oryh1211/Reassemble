@@ -42,7 +42,7 @@ internal sealed class LinkMenuRenderer
         Color tint = GUI.color;
         bool pause = page == LinkPage.Pause;
 
-        GUI.color = pause ? new Color(0.02f, .02f, .05f, .78f) : LinkUIStyle.PaperWhite;
+        GUI.color = pause ? LinkPalette.WithAlpha(LinkPalette.Ink, .78f) : LinkUIStyle.PaperWhite;
         GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
         float s = LinkUIStyle.MenuScale;
         Matrix4x4 canvas = Matrix4x4.TRS(

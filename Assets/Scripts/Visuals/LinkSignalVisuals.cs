@@ -3,7 +3,7 @@ using UnityEngine;
 // Repaint only. All positions and signals come from the current frame, including workshop maps.
 internal sealed partial class LinkUI
 {
-    private static readonly Color Live = new Color32(30,201,131,255);
+    private static readonly Color Live = LinkPalette.Live;
     private readonly SignalView[] views = { new SignalView(), new SignalView() };
 
     internal void DrawSignals(LinkDemoLevel2D level, LinkSplitCamera2D rig, LinkBody2D body, bool showMapSignals)
@@ -83,7 +83,7 @@ internal sealed partial class LinkUI
             if (length < .01f) return;
             Vector2 dir = (b-a)/length;
             float w = Mathf.Clamp(unit*.042f,1.6f,4);
-            Color color = on ? Live : new Color(1,.96f,.82f,.78f);
+            Color color = on ? Live : LinkPalette.WithAlpha(LinkPalette.Paper, .78f);
             for (float i=offset-step; i<length; i+=step)
             {
                 float start = Mathf.Max(0,i), stop = Mathf.Min(length,i+step*.55f);
@@ -92,7 +92,7 @@ internal sealed partial class LinkUI
                 if (p.x < -step || p.x > cam.pixelWidth+step || p.y < -step || p.y > cam.pixelHeight+step) continue;
                 Vector2 size = dir.x == 0 ? new Vector2(w,stop-start) : new Vector2(stop-start,w);
                 Rect r = new Rect(p-size*.5f,size);
-                Block(new Rect(r.x-1,r.y-1,r.width+2,r.height+2),new Color(.06f,.06f,.09f,.72f));
+                Block(new Rect(r.x-1,r.y-1,r.width+2,r.height+2),LinkPalette.WithAlpha(LinkPalette.Ink, .72f));
                 Block(r,color);
             }
             offset = Mathf.Repeat(offset-length,step);

@@ -253,7 +253,7 @@ internal sealed class LinkSpriteAnimation2D
             LinkHeadAnchorSlot headSlot = index == 0 ? pose.HeadSlot : LinkHeadAnchorSlot.None;
             renderer.sprite = Frame(pose, frame, headSlot);
             renderer.flipX = movement.Facing(index) < 0f && !pose.IsIdle;
-            renderer.color = index == 0 ? LinkPrototypeView2D.Ink : new Color32(16, 95, 149, 255);
+            renderer.color = index == 0 ? LinkPrototypeView2D.Ink : LinkPalette.Cobalt;
 
             float floor = bodies.Form == LinkForm.Waist && index == 0 ? 0f : -LinkBody2D.LegHeight;
             // Physics already lifts the object. Cancel the artwork's small preview-only jump arc.

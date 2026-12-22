@@ -25,6 +25,9 @@ internal sealed class LinkStageMaterials
     {
         var mat = new Material(shader);
         mat.SetFloat("_Kind", kind);
+        mat.SetVector("_Ink", LinkPalette.ShaderGamma(LinkPalette.Ink));
+        mat.SetVector("_Paper", LinkPalette.ShaderGamma(LinkPalette.Paper));
+        mat.SetVector("_Accent", LinkPalette.ShaderGamma(LinkPalette.Scarlet));
         return mat;
     }
 

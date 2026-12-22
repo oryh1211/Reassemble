@@ -70,7 +70,7 @@ public sealed class LinkMapItem : MonoBehaviour
     internal void Signal(bool value)
     {
         active = value;
-        if (face) face.color = value ? new Color32(30, 201, 131, 255) : tint;
+        if (face) face.color = value ? LinkPalette.Live : tint;
     }
 
     internal void Release() => plateController?.Release();

@@ -3,8 +3,8 @@ using UnityEngine;
 // Handles Circle (swing) and Triangle (pull) anchor interactions via LinkTethers2D's pin API.
 internal sealed class LinkAnchorMechanism2D
 {
-    private static readonly Color IdleColor = new Color32(245, 136, 26, 255);
-    private static readonly Color ActiveColor = new Color32(8, 164, 124, 255);
+    private static readonly Color IdleColor = LinkPalette.Ready;
+    private static readonly Color ActiveColor = LinkPalette.Live;
 
     internal LinkMechanismKind Kind { get; private set; }
     internal bool Activated { get; private set; }

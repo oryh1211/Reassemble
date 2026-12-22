@@ -1,6 +1,10 @@
 Shader "Wuti/PrintedStage"
 {
- Properties { [PerRendererData] _MainTex("Sprite",2D)="white"{} _Kind("Kind",Float)=0 _Chapter("Chapter",Float)=0 _Sky("Sky",Color)=(1,1,1,1) }
+ Properties { [PerRendererData] _MainTex("Sprite",2D)="white"{} _Kind("Kind",Float)=0 _Chapter("Chapter",Float)=0 _Sky("Sky",Color)=(1,1,1,1)
+    _Ink("Ink",Vector)=(.059,.055,.086,1)
+    _Paper("Paper",Vector)=(1,.976,.887,1)
+    _Accent("Accent",Vector)=(.89,.135,.196,1)
+ }
  SubShader
  {
  Tags { "Queue"="Transparent" "RenderType"="Transparent" "DisableBatching"="True" }
@@ -19,9 +23,10 @@ Shader "Wuti/PrintedStage"
  }
  float _Chapter,_Kind;
  float4 _Sky;
- static const float3 black=float3(.059,.055,.086);
- static const float3 milk=float3(1,.976,.887);
- static const float3 scarlet=float3(.89,.135,.196);
+ float4 _Ink,_Paper,_Accent;
+ #define black (_Ink.rgb)
+ #define milk (_Paper.rgb)
+ #define scarlet (_Accent.rgb)
  float hash(float n){ return frac(sin(n*12.9898)*4375.5453); }
  float dots(float2 p,float radius){
     float d=length(frac(p)-.5);

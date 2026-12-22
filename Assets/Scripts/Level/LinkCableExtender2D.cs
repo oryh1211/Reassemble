@@ -3,7 +3,7 @@ using UnityEngine;
 // Handles Hexagon cable extender state, rope scaling, and activation.
 internal sealed class LinkCableExtender2D
 {
-    private static readonly Color ActiveColor = new Color32(8, 164, 124, 255);
+    private static readonly Color ActiveColor = LinkPalette.Live;
 
     internal bool Activated { get; private set; }
 

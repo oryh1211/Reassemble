@@ -6,10 +6,7 @@ internal sealed class LinkPrototypeView2D
     internal const float HeadDisplayDiameter = 15f / 50f;
     private readonly SpriteRenderer head;
     private readonly SpriteRenderer headRope;
-    internal static readonly Color Ink = new Color32(28,42,67,255);
-    private static readonly Color Teal = new Color32(6, 133, 130, 255);
-    private static readonly Color Gold = new Color32(232, 104, 8, 255);
-    private static readonly Color Muted = new Color32(69, 88, 128, 255);
+    internal static readonly Color Ink = LinkPalette.Ink;
     private static readonly string[] Names = { "HEAD", "LEFT ARM", "RIGHT ARM", "LEFT LEG", "RIGHT LEG" };
 
     private readonly SpriteRenderer[] art = new SpriteRenderer[LinkTethers2D.Count];
@@ -29,14 +26,14 @@ internal sealed class LinkPrototypeView2D
         animation = new LinkSpriteAnimation2D(root, atlas, spriteMaterial);
         disc = animation.CreateHead(HeadDisplayDiameter);
         head = MakeSprite("HEAD", root, disc, Ink, 4);
-        headRope = MakeSprite("HEAD rope", root, square, Muted, 2);
+        headRope = MakeSprite("HEAD rope", root, square, LinkPalette.InkSoft, 2);
         for (int index = 1; index < art.Length; index++)
         {
             art[index] = MakeSprite(Names[index], root, square, Ink, 4);
-            rope[index] = MakeSprite(Names[index] + " rope", root, square, Muted, 2);
+            rope[index] = MakeSprite(Names[index] + " rope", root, square, LinkPalette.InkSoft, 2);
         }
-        aimGuide = MakeSprite("Aim guide", root, square, Gold, 3);
-        bodyRope = MakeSprite("Elastic body rope", root, square, Teal, 2);
+        aimGuide = MakeSprite("Aim guide", root, square, LinkPalette.Scarlet, 3);
+        bodyRope = MakeSprite("Elastic body rope", root, square, LinkPalette.Cobalt, 2);
 
     }
 
@@ -56,7 +53,7 @@ internal sealed class LinkPrototypeView2D
             Vector2 anchorA = a + bodies.RopeOffset(0);
             Vector2 anchorB = b + bodies.RopeOffset(1);
             DrawBar(bodyRope, anchorA, anchorB, 0.046f);
-            bodyRope.color = Color.Lerp(Teal, Gold, Mathf.InverseLerp(slack, limit, (anchorB - anchorA).magnitude));
+            bodyRope.color = Color.Lerp(LinkPalette.Cobalt, LinkPalette.Scarlet, Mathf.InverseLerp(slack, limit, (anchorB - anchorA).magnitude));
         }
 
         RenderHead(bodies, tethers, selected);
@@ -113,7 +110,7 @@ internal sealed class LinkPrototypeView2D
     {
         if (kind == LinkPart.Head)
             return Ink;
-        return kind == selected ? Gold : owner == 1 ? Teal : Ink;
+        return kind == selected ? LinkPalette.Scarlet : owner == 1 ? LinkPalette.Cobalt : Ink;
     }
 
     private void MakeArt()

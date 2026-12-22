@@ -131,7 +131,7 @@ internal sealed class LinkHudRenderer
             GUI.DrawTexture(button, style.Shard);
             if (signalsActive)
             {
-                GUI.color = new Color(.12f, .79f, .51f, alpha);
+                GUI.color = LinkPalette.WithAlpha(LinkPalette.Live, alpha);
                 GUI.DrawTexture(new Rect(x + 12 * scale, y + 7 * scale, 5 * scale, 24 * scale), Texture2D.whiteTexture);
             }
             Text(new Rect(0, 0, 145, 38), 19, signalsActive ? LinkTextCatalog.SignalButtonOn : LinkTextCatalog.SignalButtonOff,

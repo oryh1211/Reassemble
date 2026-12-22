@@ -4,9 +4,9 @@ using UnityEngine;
 // Owns procedural paper-cut UI textures, dynamic font/GUIStyle, and shared palette colors.
 internal sealed class LinkUIStyle
 {
-    internal static readonly Color PaperWhite = new Color32(255, 250, 232, 255);
-    internal static readonly Color Black = new Color32(15, 15, 21, 255);
-    internal static readonly Color Red = new Color32(224, 43, 54, 255);
+    internal static readonly Color PaperWhite = LinkPalette.Paper;
+    internal static readonly Color Black = LinkPalette.Ink;
+    internal static readonly Color Red = LinkPalette.Scarlet;
 
     private Font font;
     private GUIStyle label;
@@ -89,7 +89,7 @@ internal sealed class LinkUIStyle
                 }
             }
         }
-        Color32 ink = new Color32(6, 6, 9, 255), white = Color.white;
+        Color32 ink = LinkPalette.InkDeep, white = Color.white;
         if (corner)
         {
             Fill(ink, 2, 36, 30, 14, 65, 19, 92, 8, 121, 13, 179, 0, 166, 46, 188, 42, 154, 81, 111, 87, 96, 78, 35, 101, 41, 83, 9, 90, 15, 61);

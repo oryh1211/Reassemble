@@ -59,7 +59,7 @@ internal sealed class LinkMechanisms2D
         anchor.Reset(kind, face);
         marker.transform.localPosition = Target;
         if (!sprite || sprite.name != "Mechanism " + kind) DrawSymbol();
-        face.color = new Color32(245, 136, 26, 255);
+        face.color = LinkPalette.Ready;
         marker.SetActive(true);
     }
 

@@ -215,7 +215,7 @@ internal sealed class LinkSplitCamera2D
             ? new Rect(0f, (1f - primary.rect.yMin) * Screen.height - 3f, Screen.width, 6f)
             : new Rect(primary.rect.xMax * Screen.width - 3f, 0f, 6f, Screen.height);
         Color previous = GUI.color;
-        GUI.color = new Color(0.13f, 0.18f, 0.20f);
+        GUI.color = LinkPalette.Divider;
         GUI.DrawTexture(edge, Texture2D.whiteTexture);
         GUI.color = previous;
     }

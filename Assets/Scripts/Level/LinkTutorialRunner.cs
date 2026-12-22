@@ -5,8 +5,8 @@ internal enum LinkSwitchShape { Square, Diamond }
 // Runs the built-in scene layout for the prologue floor and tutorial stages 1-8.
 internal sealed class LinkTutorialRunner
 {
-    private static readonly Color Ready = new Color32(246, 133, 22, 255);
-    private static readonly Color Open = new Color32(15, 161, 113, 255);
+    private static readonly Color Ready = LinkPalette.Ready;
+    private static readonly Color Open = LinkPalette.Live;
     private static readonly Color Purple = new Color32(136, 65, 203, 255);
     private static readonly Color Blue = new Color32(25, 112, 215, 255);
 
