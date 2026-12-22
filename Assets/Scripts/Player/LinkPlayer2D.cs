@@ -1,0 +1,426 @@
+using UnityEngine;
+
+[DisallowMultipleComponent]
+public sealed class LinkPlayer2D : MonoBehaviour
+{
+    [Header("Movement")]
+    [SerializeField, Min(0.1f)] private float walkSpeed = 5f;
+    [SerializeField, Min(0.1f)] private float crawlSpeed = 3.1f;
+    [SerializeField, Min(0.1f)] private float jumpSpeed = 7f;
+    [SerializeField, Range(0f, 0.8f)] private float speedBonusPerMissingArm = 0.24f;
+    [SerializeField] private LayerMask solidLayers = ~0;
+
+    [Header("Head and limb tethers")]
+    [SerializeField, Min(1f)] private float headRopeLength = 5.5f;
+    [SerializeField, Min(1f)] private float limbRopeLength = 9f;
+    [SerializeField, Min(0.1f)] private float throwSpeed = 11.5f;
+    [SerializeField, Min(0.1f)] private float limbThrowSpeed = 16.5f;
+    [SerializeField, Range(-80f, 0f)] private float minThrowAngle = -25f;
+    [SerializeField, Range(0f, 80f)] private float maxThrowAngle = 65f;
+    [SerializeField, Min(0.1f)] private float reelSpeed = 8f;
+
+    [Header("Vertical split tether")]
+    [SerializeField, Min(0.65f)] private float bodyRopeSlack = 1.35f;
+    [SerializeField, Min(0.8f)] private float bodyRopeLimit = 3.8f;
+    [SerializeField, Min(0f)] private float bodySpringStrength = 22f;
+    [SerializeField, Min(0f)] private float bodySpringDamping = 4f;
+
+    [Header("Scene references")]
+    [SerializeField] private LinkDemoLevel2D demoLevel = null;
+    [SerializeField] private Texture2D spriteAtlas = null;
+    [SerializeField] private bool followCamera = true;
+    [SerializeField] private Camera viewCamera = null;
+    [SerializeField, Min(0.05f)] private float splitTransitionSeconds = 0.40f;
+    [SerializeField, Min(1f)] private float cameraSize = 4.2f;
+
+    [Header("Music and actions")]
+    [SerializeField, Range(0f, 1f)] private float musicVolume = 0.36f;
+    [SerializeField, Range(0f, 1f)] private float actionVolume = 0.68f;
+
+    private readonly LinkUI ui = new LinkUI();
+    private ILinkInputSource inputSource = new LinkHardwareInputSource();
+    private Transform runtimeRoot;
+    private LinkAudio2D sound;
+    private LinkGameFlow flow;
+    private LinkBody2D bodies;
+    private LinkTethers2D tethers;
+    private LinkMovement2D movement;
+    private LinkSplitCamera2D cameraRig;
+    private LinkPrototypeView2D view;
+    private LinkComicArt comic;
+
+    private LinkInputFrame input;
+    private bool jumpA;
+    private bool jumpB;
+    private bool reset;
+    private LinkForm toggle;
+    private LinkPart selected;
+    private LinkPart? queuedPart;
+    private Vector2 queuedTarget;
+
+    internal int JoinedCount => tethers.AttachedArms + tethers.AttachedLegs + (tethers.HeadSeated ? 1 : 0);
+
+#if UNITY_EDITOR
+    internal System.Action<LinkPlayer2D> EditorRouteDriver;
+    internal System.Action<string> EditorRouteFail;
+    internal bool IsRouteTesting => EditorRouteDriver != null;
+    internal LinkDemoLevel2D DemoLevel => demoLevel;
+    internal LinkGameFlow Flow => flow;
+    internal LinkBody2D Bodies => bodies;
+    internal LinkTethers2D Tethers => tethers;
+    internal LinkInputFrame CurrentInput { get => input; set => input = value; }
+    internal LinkPart SelectedPart { get => selected; set => selected = value; }
+    internal LinkPart? QueuedPart { get => queuedPart; set => queuedPart = value; }
+    internal Vector2 QueuedTarget { get => queuedTarget; set => queuedTarget = value; }
+    internal LinkForm PendingToggle { get => toggle; set => toggle = value; }
+    internal bool PendingJumpA { get => jumpA; set => jumpA = value; }
+    internal bool PendingJumpB { get => jumpB; set => jumpB = value; }
+    internal bool PendingReset { get => reset; set => reset = value; }
+    internal void StopRouteTesting() { EditorRouteDriver = null; EditorRouteFail = null; }
+    internal void AdvancePrologueLine()
+    {
+        if (demoLevel && demoLevel.IsPrologue && demoLevel.Prologue.TryAdvanceLine())
+            EnterLevel(demoLevel.Current.NextIndex);
+    }
+#endif
+
+    private LinkMechanisms2D Mechanisms => demoLevel ? demoLevel.ActiveExtension : null;
+    private float Slack => Mechanisms?.Slack(bodyRopeSlack) ?? bodyRopeSlack;
+    private float EffectiveRopeLimit => Mathf.Max(Mechanisms?.Limit(bodyRopeLimit) ?? bodyRopeLimit, Slack + 0.1f);
+
+    private void Awake()
+    {
+        runtimeRoot = new GameObject("Link Prototype Runtime").transform;
+        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(runtimeRoot.gameObject, gameObject.scene);
+        sound = new LinkAudio2D(runtimeRoot, this, musicVolume);
+        flow = new LinkGameFlow(
+            EnterLevel,
+            () => { input = default; ClearActions(); },
+            () =>
+            {
+#if UNITY_EDITOR
+                StopRouteTesting();
+#endif
+            },
+            HandlePrologueMenuInput);
+        Vector2 spawn = transform.position;
+        view = new LinkPrototypeView2D(runtimeRoot, spriteAtlas);
+        bodies = new LinkBody2D(runtimeRoot, spawn, solidLayers, view.Surface);
+        tethers = new LinkTethers2D(bodies, runtimeRoot, view.Surface);
+        movement = new LinkMovement2D(bodies, tethers);
+        cameraRig = new LinkSplitCamera2D(viewCamera, runtimeRoot, followCamera,
+            splitTransitionSeconds, cameraSize);
+        if (demoLevel != null)
+            demoLevel.ResetLevel();
+        if (demoLevel)
+        {
+            comic = new LinkComicArt(runtimeRoot, demoLevel.transform);
+            demoLevel.SetMaterialPalette(comic.Materials);
+        }
+        Render(0f);
+        if (demoLevel) flow.ChangePage(LinkPage.Title);
+        else flow.StartDirectPlay();
+#if UNITY_EDITOR
+        int preview = UnityEditor.SessionState.GetInt("Link.Preview", -1);
+        UnityEditor.SessionState.EraseInt("Link.Preview");
+        if (demoLevel && preview >= LinkLevelCatalog.FirstCampaignIndex && preview <= LinkLevelCatalog.LastIndex)
+            EnterLevel(preview);
+#endif
+    }
+
+    private void Start()
+    {
+        sound?.StartMusic();
+    }
+
+    internal void EnterLevel(int index)
+    {
+#if UNITY_EDITOR
+        StopRouteTesting();
+#endif
+        flow.ChangePage(LinkPage.Play);
+        cameraRig.ResetLayout();
+        demoLevel.SelectLevel(index);
+        ResetPlayer();
+        Render(0);
+    }
+
+    private bool HandlePrologueMenuInput(LinkMenuInputFrame menu)
+    {
+        if (!demoLevel || !demoLevel.IsPrologue)
+            return false;
+#if UNITY_EDITOR
+        if (IsRouteTesting) return true;
+#endif
+        if (menu.Reset)
+        {
+            EnterLevel(LinkLevelCatalog.PrologueIndex);
+            return true;
+        }
+        if ((menu.Confirm || menu.Click) && !demoLevel.Prologue.IsAssembling)
+        {
+            if (demoLevel.Prologue.TryAdvanceLine())
+                EnterLevel(demoLevel.Current.NextIndex);
+        }
+        else
+        {
+            input.Reel = demoLevel.Prologue.IsAssembling && menu.ReelHeld;
+        }
+        return true;
+    }
+
+    private void Update()
+    {
+        sound?.SetMusicVolume(musicVolume);
+        if (demoLevel && flow.ReadMenus(inputSource.ReadMenu())) return;
+        input = inputSource.ReadPlay();
+        jumpA |= input.Wasd.Jump;
+        jumpB |= input.Arrows.Jump;
+        reset |= input.Reset;
+        if (input.FormPressed != LinkForm.Whole)
+            toggle = input.FormPressed;
+        if (input.Selection >= 0)
+            selected = (LinkPart)input.Selection;
+        else if (input.Wheel != 0)
+            selected = LinkInput2D.Cycle(selected, input.Wheel);
+        if (input.Throw && TryTarget(selected, out Vector2 target))
+        {
+            queuedPart = selected;
+            queuedTarget = target;
+        }
+    }
+
+    private void FixedUpdate()
+    {
+#if UNITY_EDITOR
+        EditorRouteDriver?.Invoke(this);
+#endif
+        if (!flow.IsPlaying) return;
+        if (demoLevel && demoLevel.IsPrologue)
+        {
+            StepPrologue();
+            return;
+        }
+        if (demoLevel != null && demoLevel.Complete)
+        {
+            if (reset || demoLevel.ReadyForNext)
+            {
+                demoLevel.Advance();
+                ResetPlayer();
+            }
+            ClearActions();
+            return;
+        }
+        if (reset || (demoLevel ? demoLevel.IsFallen(bodies) : bodies.Fallen) || (demoLevel != null && demoLevel.Step(bodies, tethers, input.Reel)))
+        {
+#if UNITY_EDITOR
+            EditorRouteFail?.Invoke("reset or fall");
+#endif
+            ResetPlayer(false);
+            ClearActions();
+            return;
+        }
+
+        if (demoLevel != null && demoLevel.Complete)
+        {
+            ClearActions();
+            return;
+        }
+        if (demoLevel && demoLevel.Anchor?.Attached == true)
+        {
+            demoLevel.Anchor.Drive(bodies, new LinkControl(Mathf.Clamp(input.Wasd.Horizontal + input.Arrows.Horizontal, -1f, 1f), jumpA || jumpB, false), input.Reel);
+            ClearActions();
+            return;
+        }
+        if (demoLevel && demoLevel.Penalty != LinkRestriction.None)
+        {
+            bool denied = false;
+            if ((demoLevel.Penalty == LinkRestriction.NoSide && toggle == LinkForm.Vertical) ||
+                (demoLevel.Penalty == LinkRestriction.NoWaist && toggle == LinkForm.Waist))
+            { toggle = LinkForm.Whole; denied = true; }
+            if (demoLevel.Penalty == LinkRestriction.NoJump && (jumpA || jumpB))
+            { jumpA = jumpB = false; denied = true; }
+            if (queuedPart.HasValue && demoLevel.Blocked(queuedPart.Value))
+            { queuedPart = null; denied = true; }
+            if (denied) ui.Complain(demoLevel.Complaint);
+        }
+        bool formChanged = toggle != LinkForm.Whole &&
+            bodies.TryToggle(toggle, tethers.HeadSeated, Slack, EffectiveRopeLimit);
+        if (formChanged && bodies.IsSplit)
+        {
+            sound?.PlayAction(3, bodies.Form == LinkForm.Vertical, actionVolume);
+            ui.OnSplit(bodies.Form);
+        }
+        if (!formChanged && queuedPart.HasValue)
+        {
+            LinkPart part = queuedPart.Value;
+            Rigidbody2D owner = bodies.Body(tethers.Owner(part));
+            Vector2 origin = owner.position + tethers.LaunchOffset(part);
+            Vector2 direction = AimDirection(part, origin, queuedTarget);
+            bool isHead = part == LinkPart.Head;
+            if (tethers.Throw(part, direction, isHead ? throwSpeed : limbThrowSpeed,
+                isHead && demoLevel && demoLevel.HeadRoute ? 12f : Mechanisms?.Length(isHead, isHead ? headRopeLength : limbRopeLength) ?? (isHead ? headRopeLength : limbRopeLength)))
+            {
+                sound?.PlayThrow(part, actionVolume);
+                ui.OnThrown(part);
+            }
+        }
+        bool rolling = demoLevel && demoLevel.HeadRoute && !bodies.IsSplit && !tethers.HeadSeated && !input.Reel;
+        if (rolling)
+            tethers.SetHeadRollSpeed(input.Arrows.Horizontal * 4.6f);
+        LinkControl primary = rolling || bodies.IsSplit ? input.Wasd.WithJump(jumpA)
+            : new LinkControl(Mathf.Clamp(input.Wasd.Horizontal + input.Arrows.Horizontal, -1f, 1f),
+                jumpA || jumpB, input.Wasd.Crouch || input.Arrows.Crouch);
+
+        bool postureChanged = movement.ApplyPosture(0, primary.Crouch);
+        if (bodies.IsSplit)
+            postureChanged |= movement.ApplyPosture(1, input.Arrows.Crouch);
+        if (formChanged || postureChanged)
+            tethers.RefreshMounts();
+        if (input.Reel)
+            ReelParts();
+
+        float jump = demoLevel ? demoLevel.JumpSpeed(jumpSpeed, bodies) : jumpSpeed;
+        bool tookOff = movement.Step(0, primary, walkSpeed, crawlSpeed, jump, speedBonusPerMissingArm);
+        if (tookOff && jump > jumpSpeed)
+        {
+            demoLevel.ReleaseSpring();
+#if UNITY_EDITOR
+            if (IsRouteTesting && demoLevel.JumpSpeed(jumpSpeed, bodies) != jumpSpeed)
+                EditorRouteFail?.Invoke("spring charge was not consumed");
+#endif
+        }
+        if (demoLevel && bodies.Form == LinkForm.Vertical && bodySpringStrength > 0)
+            demoLevel.StoreSpring(Vector2.Distance(bodies.Body(0).position + bodies.RopeOffset(0),
+                bodies.Body(1).position + bodies.RopeOffset(1)) - bodyRopeSlack);
+        if (bodies.IsSplit)
+            movement.Step(1, input.Arrows.WithJump(jumpB), walkSpeed, crawlSpeed, jumpSpeed, speedBonusPerMissingArm);
+        bodies.ApplyElasticTension(Slack, bodySpringStrength, bodySpringDamping);
+        ClearActions();
+    }
+
+    private void StepPrologue()
+    {
+        if (demoLevel.Prologue.IsAssembling && input.Reel)
+            ReelParts();
+        bool reel = input.Reel;
+        demoLevel.Prologue.StepAssembly(JoinedCount, ref reel);
+        input.Reel = reel;
+        ClearActions();
+    }
+
+    private void ReelParts()
+    {
+        if (demoLevel && demoLevel.CanReelThroughWalls)
+            tethers.EnableRecallTriggerForRange(LinkPart.LeftArm,
+                demoLevel.Penalty == LinkRestriction.NoHands ? LinkPart.RightLeg : LinkPart.RightArm);
+        bool reelHead = selected == LinkPart.Head && !tethers.HeadSeated;
+        if (!bodies.IsSplit || !cameraRig.SupportsSplitView)
+        {
+            if (reelHead)
+                tethers.Reel(LinkPart.Head, reelSpeed);
+            else
+                tethers.ReelLimbs(reelSpeed);
+            return;
+        }
+
+        int? owner = cameraRig.VisibleOwnerAt(bodies.Form, input.Pointer);
+        if (!owner.HasValue)
+            return;
+
+        tethers.ReelLimbs(reelSpeed, owner.Value);
+        if (reelHead && tethers.Owner(LinkPart.Head) == owner.Value)
+            tethers.Reel(LinkPart.Head, reelSpeed);
+    }
+
+    private void ResetPlayer(bool fresh = true)
+    {
+        ui.ClearQuip();
+        tethers.Reset();
+        bodies.Reset();
+        tethers.RefreshMounts();
+        movement.Reset();
+        view.Reset();
+        if (demoLevel != null)
+        {
+            demoLevel.ResetAttempt(bodies, tethers, headRopeLength, limbRopeLength, fresh);
+            if (demoLevel.UsesPrefabMap)
+            {
+                if (fresh && demoLevel.Complaint != null) ui.Complain(demoLevel.Complaint);
+                tethers.RefreshMounts();
+                cameraRig.ResetLayout();
+            }
+        }
+        selected = LinkPart.Head;
+        view.Opening = demoLevel && demoLevel.IsPrologue;
+    }
+
+    internal void ClearActions()
+    {
+        jumpA = jumpB = reset = false;
+        toggle = LinkForm.Whole;
+        queuedPart = null;
+    }
+
+    private void LateUpdate() { if (flow.IsPlaying) Render(Time.unscaledDeltaTime); }
+
+    private void Render(float deltaTime)
+    {
+        Vector2 a = bodies.Body(0).transform.position;
+        Vector2 b = bodies.IsSplit ? (Vector2)bodies.Body(1).transform.position : a;
+        a.x += bodies.LateralOffset(0);
+        if (bodies.IsSplit)
+            b.x += bodies.LateralOffset(1);
+        cameraRig.SetSky(
+            demoLevel ? demoLevel.ArtTheme : 1,
+            demoLevel && demoLevel.IsPrologue,
+            deltaTime,
+            demoLevel ? demoLevel.SkyApproach(a.x, bodies.IsSplit) : 0f);
+        cameraRig.Update(bodies.Form, a, b, deltaTime, demoLevel);
+        if (demoLevel && demoLevel.HeadRoute && !bodies.IsSplit && !tethers.HeadSeated)
+            cameraRig.HeadView(tethers.Projectile(LinkPart.Head).position);
+        Vector2 origin = (Vector2)bodies.Body(tethers.Owner(selected)).transform.position + tethers.LaunchOffset(selected);
+        Vector2 target = default;
+        bool validAim = (!demoLevel || !demoLevel.IsPrologue) && TryTarget(selected, out target);
+        Vector2 aim = validAim ? AimDirection(selected, origin, target) : Vector2.zero;
+        view.Render(bodies, tethers, movement, selected, origin, aim, validAim, Slack, EffectiveRopeLimit);
+        comic?.Sync(demoLevel.ArtTheme, cameraRig.Sky);
+    }
+
+    private bool TryTarget(LinkPart part, out Vector2 target)
+    {
+        Camera camera = cameraRig.ForOwner(tethers.Owner(part), bodies.Form);
+        return LinkAim2D.TryTarget(camera, input.Pointer, out target);
+    }
+
+    private Vector2 AimDirection(LinkPart part, Vector2 origin, Vector2 target)
+    {
+        if (demoLevel && demoLevel.HeadRoute && part == LinkPart.Head) return (target - origin).normalized;
+        return LinkAim2D.Direction(part, origin, target, movement.Facing(tethers.Owner(part)), minThrowAngle, maxThrowAngle);
+    }
+
+    private void OnGUI()
+    {
+        if (view == null)
+            return;
+        if (!flow.IsPlaying)
+        {
+            ui.DrawMenu(flow.Page, flow.Cursor, demoLevel);
+            return;
+        }
+        ui.DrawSignals(demoLevel, cameraRig, bodies, tethers, selected);
+        cameraRig.DrawDivider();
+        ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount);
+    }
+
+    private void OnDestroy()
+    {
+        flow?.RestoreTimeScale();
+        cameraRig?.Restore();
+        comic?.Dispose();
+        ui.Dispose();
+        view?.Dispose();
+        if (runtimeRoot != null)
+            Destroy(runtimeRoot.gameObject);
+    }
+}

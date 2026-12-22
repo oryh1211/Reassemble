@@ -1,0 +1,227 @@
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+// Runs Campaign and Workshop prefab maps independently from tutorial scene objects.
+internal sealed class LinkPrefabMapRunner
+{
+    private LinkCampaignMap map;
+    private float savedNotice;
+    private float controlUntil;
+    private string controlText;
+    private bool sawHead;
+    private bool tunnelDone;
+    private bool airborne, missing;
+
+    internal LinkCampaignMap Map => map;
+    internal LinkMechanisms2D CurrentAnchor { get; private set; }
+    internal LinkMechanisms2D Extension { get; private set; }
+    internal LinkMechanisms2D Crossing => map ? map.anchor?.device : null;
+    internal LinkMechanisms2D Anchor => CurrentAnchor ?? Crossing;
+
+    internal bool Hit { get; private set; }
+    internal bool Complete { get; private set; }
+    internal float CompletedAt { get; private set; }
+    internal LinkForm CurrentForm { get; private set; }
+    internal bool GateOpen => !map || !map.mainGate || map.mainGate.active;
+    internal int Checkpoint => map && map.flag ? map.flag.order : 0;
+    internal bool RespawnNotice => Time.time < savedNotice;
+    internal bool HeadRoute => map && map.rollHead;
+    internal bool HasWaistRelay => map && map.waistRelay;
+    internal bool Waist => HasWaistRelay && !tunnelDone;
+    internal LinkForm Required => Waist ? LinkForm.Waist : LinkForm.Vertical;
+    internal LinkRestriction Penalty => map ? map.restriction : LinkRestriction.None;
+    internal bool CanReelThroughWalls => map && map.anchor && map.anchor.active;
+    internal float RunwayY => map && map.runway ? map.runway.Top : 0f;
+    internal float Edge => map && map.runway ? map.runway.Right : 0f;
+    internal float Gap => map && map.island ? map.island.Left - Edge : 0f;
+    internal float ExitX => map && map.exit ? map.exit.Pos.x : 0f;
+    internal Vector2 Target => map && map.firstSwitch ? map.firstSwitch.Pos : Vector2.zero;
+
+    internal float PadX(int i) => map ? map.Pad(Required, i).Pos.x : 0f;
+    internal bool Accepts(LinkPart part) => map && map.firstSwitch && map.firstSwitch.Accept(part);
+
+    internal void EndAttempt(bool fresh)
+    {
+        if (!map) return;
+        map.Release();
+        if (!fresh) return;
+        map.gameObject.SetActive(false);
+        Object.Destroy(map.gameObject);
+        map = null;
+    }
+
+    internal void Reset(LinkLevelSpec spec, Scene targetScene, GameObject tutorialRoot,
+        LinkBody2D bodies, LinkSpringBonus2D spring, LinkStageMaterials materials)
+    {
+        if (!map)
+        {
+            LinkCampaignMap asset = spec.LoadPrefab();
+            map = Object.Instantiate(asset);
+            SceneManager.MoveGameObjectToScene(map.gameObject, targetScene);
+            map.Init();
+        }
+        tutorialRoot.SetActive(false);
+        Extension = null;
+        CurrentAnchor = null;
+        spring.Reset();
+        tunnelDone = map.relayDone;
+        Complete = missing = airborne = false;
+        CurrentForm = LinkForm.Whole;
+        savedNotice = controlUntil = 0f;
+
+        foreach (var p in map.items)
+        {
+            p.Restore();
+            switch (p.kind)
+            {
+                case LinkPiece.Hexagon:
+                case LinkPiece.Circle:
+                case LinkPiece.Triangle:
+                    p.device ??= new LinkMechanisms2D();
+                    p.device.Bind(p);
+                    if (p.kind == LinkPiece.Hexagon && (Extension == null || p.active)) Extension = p.device;
+                    break;
+                case LinkPiece.Diamond:
+                    if (p.active) spring.Activate();
+                    break;
+                case LinkPiece.Floor:
+                case LinkPiece.MovingPlatform:
+                case LinkPiece.Gate:
+                case LinkPiece.Hazard:
+                    materials?.ApplyToMapItem(p);
+                    break;
+                case LinkPiece.SpawnPoint:
+                    p.face.enabled = false;
+                    break;
+            }
+        }
+
+        map.RebuildSavedPlatforms();
+        map.UpdateDeployableLandings();
+        if (map.charged || map.used) spring.Sample(1f, 1f);
+        if (map.used) spring.Consume();
+        Hit = map.firstSwitch.active;
+        bodies.Body(0).position = (map.flag ? map.flag : map.spawn).Pos + Vector2.up * LinkBody2D.LegHeight;
+        Physics2D.SyncTransforms();
+    }
+
+    internal bool Step(LinkBody2D bodies, LinkTethers2D tethers, LinkSpringBonus2D spring, bool reel)
+    {
+        if (HeadRoute && !tethers.HeadSeated && !sawHead)
+        {
+            sawHead = true;
+            controlText = "A / D  身体     ← / →  头部";
+            controlUntil = Time.time + 3f;
+        }
+
+        Vector2 pos = bodies.Body(0).position;
+        if (pos.y < map.fallY || (bodies.IsSplit && bodies.Body(1).position.y < map.fallY))
+            return true;
+
+        CurrentForm = bodies.Form;
+        airborne = !bodies.IsGrounded(0);
+        missing = !tethers.HeadSeated || tethers.AttachedArms < 2 || tethers.AttachedLegs < 2;
+        if (CurrentAnchor != null && !CurrentAnchor.Attached) CurrentAnchor = null;
+
+        // Pass 1: sensors, switches, anchors, pressure plates, split pads.
+        foreach (var p in map.items)
+        {
+            switch (p.kind)
+            {
+                case LinkPiece.Hazard:
+                    if (p.Touch(bodies)) return true;
+                    break;
+                case LinkPiece.Square:
+                case LinkPiece.Diamond:
+                    if (p.active || !p.Powered) break;
+                    for (int i = 0; i < LinkTethers2D.Count; i++)
+                    {
+                        var part = (LinkPart)i;
+                        if (!tethers.IsOut(part) || !p.Accept(part) || !p.Over(tethers.ProjectileCollider(part))) continue;
+                        p.Signal(true);
+                        if (p.kind == LinkPiece.Diamond) spring.Activate();
+                        break;
+                    }
+                    break;
+                case LinkPiece.Hexagon:
+                case LinkPiece.Circle:
+                case LinkPiece.Triangle:
+                    if (CurrentAnchor != null && CurrentAnchor != p.device) break;
+                    p.device.Detect(bodies, tethers);
+                    if (p.device.Attached) CurrentAnchor = p.device;
+                    if (p.device.Extended) Extension = p.device;
+                    p.active = p.device.Extended || p.device.Traversed;
+                    break;
+                case LinkPiece.PressurePlate:
+                    if (p.Powered) p.StepPressurePlate(bodies, tethers, reel);
+                    break;
+                case LinkPiece.SplitPad:
+                    p.Signal((p.active && p.latch) || (p.Powered && bodies.Form == p.form && bodies.IsGrounded(p.owner) && p.Over(bodies.Collider(p.owner))));
+                    break;
+            }
+        }
+
+        Hit = map.firstSwitch.active;
+        if (Waist && Hit && map.Pad(LinkForm.Waist, 0)?.active == true && map.Pad(LinkForm.Waist, 1)?.active == true)
+            tunnelDone = true;
+
+        // Pass 2: deployable landings, relay split pads, moving platforms, gates.
+        bool mainGateCondition = !Waist && (!spring.Active || spring.Ready);
+        foreach (var p in map.items)
+        {
+            if (p.deployFrom) p.UpdateLanding();
+            if (p.kind == LinkPiece.SplitPad && HasWaistRelay) p.gameObject.SetActive(p.form == Required);
+            if (p.kind == LinkPiece.MovingPlatform) p.StepMovingPlatform(bodies);
+            if (p.kind == LinkPiece.Gate)
+                p.StepGate(bodies, tethers, allowOpen: p != map.mainGate || mainGateCondition);
+        }
+
+        // Pass 3: checkpoints & exit (grounded, whole, not attached to anchor).
+        if (bodies.IsSplit || airborne || (CurrentAnchor != null && CurrentAnchor.Attached))
+            return false;
+
+        foreach (var p in map.items)
+        {
+            if (p.kind != LinkPiece.Checkpoint || !p.Powered || !p.Touch(bodies)) continue;
+            if (map.flag && p.order < map.flag.order) continue;
+            if (map.flag == p)
+            {
+                if (!missing) map.Save(p, spring, tunnelDone);
+                continue;
+            }
+            if (missing) continue;
+            map.Save(p, spring, tunnelDone);
+            savedNotice = Time.time + 1.25f;
+        }
+
+        if (GateOpen && !missing && map.exit.Powered && map.exit.Touch(bodies))
+        {
+            Complete = true;
+            CompletedAt = Time.time;
+            bodies.Body(0).linearVelocity = Vector2.zero;
+        }
+        return false;
+    }
+
+    internal float JumpSpeed(float standard, float bonus, LinkBody2D bodies, LinkSpringBonus2D spring)
+    {
+        if (!map || !spring.Ready || bodies.IsSplit) return standard;
+        float x = bodies.Body(0).position.x;
+        float feetY = bodies.Collider(0).bounds.min.y;
+        foreach (var pad in map.items)
+        {
+            if (pad.kind == LinkPiece.Takeoff && Mathf.Abs(x - pad.Pos.x) < 1f &&
+                Mathf.Abs(feetY - pad.Pos.y) < 0.4f)
+                return spring.Speed(standard, bonus, true);
+        }
+        return standard;
+    }
+
+    internal string Hint(LinkLevelSpec spec)
+    {
+        if (Complete) return spec.CompleteMessage;
+        if (RespawnNotice) return "已存档";
+        if (Time.time < controlUntil) return controlText;
+        return "";
+    }
+}
