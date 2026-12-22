@@ -177,6 +177,9 @@ internal sealed class LinkSpriteAnimation2D
     private readonly SpriteRenderer[] renderers = new SpriteRenderer[2];
     private readonly PoseEntry[] last = new PoseEntry[2];
     private readonly float[] phase = new float[2];
+    private readonly int[] shownFrame = new int[2];
+    private readonly float[] stepClock = new float[2];
+    private readonly bool[] hasShown = new bool[2];
     public Vector2? SeatedHeadPosition { get; private set; }
 
     public LinkSpriteAnimation2D(Transform root, Texture2D texture, Material material)
@@ -196,6 +199,19 @@ internal sealed class LinkSpriteAnimation2D
             if (sprite.texture == texture && sprite.rect.width == Cell && sprite.rect.height == Cell &&
                 row >= 0 && row < CellsHigh && col >= 0 && col < CellsWide)
                 cells[row * CellsWide + col] = sprite;
+        }
+
+        // Build missing cells once so entering a new pose never creates sprites in Render.
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if (cells[i]) continue;
+            cells[i] = MakeCell(texture, i % CellsWide, i / CellsWide);
+            ownsCell[i] = true;
+        }
+        for (int i = 0; i < poseCells.Length; i++)
+        {
+            int strip = i / Frames;
+            poseCells[i] = MakeCell(poses, strip / 21 * Frames + i % Frames, 20 - strip % 21);
         }
 
         for (int index = 0; index < renderers.Length; index++)
@@ -233,6 +249,7 @@ internal sealed class LinkSpriteAnimation2D
             {
                 renderer.enabled = false;
                 last[index] = default;
+                ResetStep(index);
                 continue;
             }
 
@@ -242,14 +259,34 @@ internal sealed class LinkSpriteAnimation2D
             float speed = Mathf.Abs(driver.linearVelocity.x);
             PoseEntry pose = Choose(bodies.Form, index, armsMask, legsMask, low, airborne, speed);
             renderer.enabled = true;
-            if (last[index] != pose)
+            bool poseChanged = last[index] != pose;
+            if (poseChanged)
             {
                 // Keep the jump clock when an arm leaves or returns in mid-air.
                 if (!last[index].IsJump || !pose.IsJump) phase[index] = 0f;
                 last[index] = pose;
             }
 
-            int frame = Advance(index, pose, speed, airborne, driver.linearVelocity.y);
+            int rawFrame = Advance(index, pose, speed, airborne, driver.linearVelocity.y);
+            float stepInterval = index == 1 ? 1f / 8f : 1f / 12f;
+            if (poseChanged || !hasShown[index] || (!pose.IsJump && !pose.IsIdle && speed < 0.08f))
+            {
+                shownFrame[index] = rawFrame;
+                stepClock[index] = 0f;
+                hasShown[index] = true;
+            }
+            else
+            {
+                stepClock[index] += Time.deltaTime;
+                if (stepClock[index] >= stepInterval)
+                {
+                    stepClock[index] %= stepInterval;
+                    shownFrame[index] = rawFrame;
+                }
+            }
+
+            // The preview lift and seated head must follow the same held drawing.
+            int frame = shownFrame[index];
             LinkHeadAnchorSlot headSlot = index == 0 ? pose.HeadSlot : LinkHeadAnchorSlot.None;
             renderer.sprite = Frame(pose, frame, headSlot);
             renderer.flipX = movement.Facing(index) < 0f && !pose.IsIdle;
@@ -331,35 +368,28 @@ internal sealed class LinkSpriteAnimation2D
         return armsMask == 3 && speed < 0.08f ? IdlePose : WholeWalkByArms[armsMask];
     }
 
+    private static Sprite MakeCell(Texture2D sheet, int col, int row) =>
+        Sprite.Create(sheet, new Rect(col * Cell, row * Cell, Cell, Cell),
+            new Vector2(0.5f, GroundPivot), PixelsPerUnit, 0, SpriteMeshType.FullRect);
+
     private Sprite Frame(PoseEntry pose, int frame, LinkHeadAnchorSlot headSlot)
     {
         if (pose.Sheet == AtlasSheet.Poses)
-        {
-            int key = pose.Strip * Frames + frame;
-            if (!poseCells[key])
-            {
-                int x = (pose.Strip / 21 * Frames + frame) * Cell;
-                int y = (20 - pose.Strip % 21) * Cell;
-                poseCells[key] = Sprite.Create(poses, new Rect(x, y, Cell, Cell),
-                    new Vector2(0.5f, GroundPivot), PixelsPerUnit, 0, SpriteMeshType.FullRect);
-            }
-            return poseCells[key];
-        }
+            return poseCells[pose.Strip * Frames + frame];
 
         bool useHeadless = headSlot != LinkHeadAnchorSlot.None;
         int slotIndex = (int)headSlot;
         int row = useHeadless ? BaseRows + slotIndex / 2 : BaseRows - 1 - (pose.Strip / 2);
         int strip = useHeadless ? slotIndex : pose.Strip;
         int col = (strip & 1) * Frames + frame;
-        int index = row * CellsWide + col;
-        if (cells[index] == null)
-        {
-            Rect rect = new Rect(col * Cell, row * Cell, Cell, Cell);
-            cells[index] = Sprite.Create(texture, rect, new Vector2(0.5f, GroundPivot), PixelsPerUnit,
-                0, SpriteMeshType.FullRect);
-            ownsCell[index] = true;
-        }
-        return cells[index];
+        return cells[row * CellsWide + col];
+    }
+
+    private void ResetStep(int index)
+    {
+        shownFrame[index] = 0;
+        stepClock[index] = 0f;
+        hasShown[index] = false;
     }
 
     public void Reset()
@@ -368,6 +398,7 @@ internal sealed class LinkSpriteAnimation2D
         {
             last[index] = default;
             phase[index] = 0f;
+            ResetStep(index);
         }
     }
 

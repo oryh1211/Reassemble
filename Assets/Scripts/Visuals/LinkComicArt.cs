@@ -6,6 +6,7 @@ internal sealed class LinkComicArt
 {
     private readonly List<Contour> contours = new List<Contour>();
     private readonly Transform level;
+    private readonly Contour tutorialContour;
     private bool lateIcon;
     private static readonly Color Ink = LinkPalette.Ink;
     private static readonly Color Cream = LinkPalette.Paper;
@@ -55,6 +56,10 @@ internal sealed class LinkComicArt
             var obj = stage.Find(name);
             if (obj) contours.Add(new Contour(obj.GetComponent<SpriteRenderer>(), name == "Tether Switch" ? .062f : .035f, true));
         }
+
+        // The tutorial marker is created later. Reserve its edges before the first Sync.
+        tutorialContour = new Contour(stage, .065f, true);
+        contours.Add(tutorialContour);
     }
 
     internal void Sync(int artTheme, Color color)
@@ -66,7 +71,7 @@ internal sealed class LinkComicArt
             var icon = level.Find("Tutorial mechanism");
             if (icon)
             {
-                contours.Add(new Contour(icon.GetComponent<SpriteRenderer>(), .065f, true));
+                tutorialContour.Attach(icon.GetComponent<SpriteRenderer>());
                 lateIcon = true;
             }
         }
@@ -75,11 +80,25 @@ internal sealed class LinkComicArt
 
     internal void Dispose() => Materials.Dispose();
 
+    internal static float InkNoise(int seed, int tick, int sample)
+    {
+        unchecked
+        {
+            uint h = (uint)seed ^ (uint)tick * 0x9e3779b9u ^ (uint)sample * 0x85ebca6bu;
+            h ^= h >> 16;
+            h *= 0x7feb352du;
+            h ^= h >> 15;
+            h *= 0x846ca68bu;
+            h ^= h >> 16;
+            return (h & 0xffffffu) * (2f / 16777215f) - 1f;
+        }
+    }
+
     // Reuse the actual atlas frame to make a cut-paper edge without importing duplicate art.
     // Note: an outline shader would bleed across tightly packed 112x112 atlas cells, so cached 9-sprite contours are kept.
     private sealed class Contour
     {
-        private readonly SpriteRenderer source;
+        private SpriteRenderer source;
         private readonly SpriteRenderer[] edges = new SpriteRenderer[9];
         private readonly float size;
         private Sprite frame;
@@ -87,16 +106,24 @@ internal sealed class LinkComicArt
         private Vector3 scale;
         private Quaternion rotation;
         private readonly bool dark;
+        private readonly int seed;
+        private int boilTick = -1;
 
         internal Contour(SpriteRenderer sr, float width, bool darkEdge)
+            : this(sr.transform, width, darkEdge)
         {
             source = sr;
+        }
+
+        internal Contour(Transform parent, float width, bool darkEdge)
+        {
             size = width;
             dark = darkEdge;
             for (int i = 0; i < edges.Length; i++)
             {
                 var r = new GameObject("Print edge").AddComponent<SpriteRenderer>();
-                r.transform.SetParent(sr.transform, false);
+                r.transform.SetParent(parent, false);
+                r.enabled = false;
                 r.sortingOrder = dark ? -4 : 1;
                 r.color = dark ? Ink : Cream;
                 if (i == 8)
@@ -106,14 +133,23 @@ internal sealed class LinkComicArt
                 }
                 edges[i] = r;
             }
+            seed = edges[0].GetInstanceID();
+        }
+
+        internal void Attach(SpriteRenderer sr)
+        {
+            source = sr;
+            foreach (var edge in edges) edge.transform.SetParent(sr.transform, false);
         }
 
         internal void Sync()
         {
             if (!source || !source.gameObject.activeInHierarchy) return;
             var tr = source.transform;
+            int tick = Mathf.FloorToInt(Time.time * 10f);
             if (frame == source.sprite && flip == source.flipX && visible == source.enabled &&
-                scale == tr.lossyScale && rotation == tr.rotation) return;
+                scale == tr.lossyScale && rotation == tr.rotation && tick == boilTick) return;
+            boilTick = tick;
             frame = source.sprite;
             flip = source.flipX;
             visible = source.enabled;
@@ -126,9 +162,24 @@ internal sealed class LinkComicArt
                 if (!source.enabled) continue;
                 if (r.sprite != source.sprite) r.sprite = source.sprite;
                 r.flipX = source.flipX;
-                float a = i * Mathf.PI * .25f;
-                Vector3 offset = i == 8 ? new Vector3(1.6f, -1.6f) : new Vector3(Mathf.Cos(a), Mathf.Sin(a));
-                r.transform.localPosition = source.transform.InverseTransformVector(offset * size);
+                float x = InkNoise(seed, tick, i * 2);
+                float y = InkNoise(seed, tick, i * 2 + 1);
+                Vector3 offset;
+                if (i == 8)
+                {
+                    float jitter = dark ? 0.06f : 0.14f;
+                    offset = new Vector3(1.6f + x * jitter, -1.6f + y * jitter, 0f) * size;
+                }
+                else
+                {
+                    float a = i * Mathf.PI * 0.25f + x * (dark ? 0.04f : 0.08f);
+                    Vector3 dir = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                    float shadowBias = Mathf.Clamp01(dir.x * 0.55f - dir.y * 0.85f);
+                    float weight = Mathf.Lerp(0.88f, 1.28f, shadowBias);
+                    float boil = 1f + y * (dark ? 0.08f : 0.15f);
+                    offset = dir * (size * weight * boil);
+                }
+                r.transform.localPosition = tr.InverseTransformVector(offset);
             }
         }
     }
