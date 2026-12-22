@@ -13,6 +13,9 @@ param(
     [string]$ProjectPath,
     [ValidateSet('read-only', 'workspace-write', 'danger-full-access')]
     [string]$Sandbox = 'workspace-write',
+    [ValidateSet('never', 'on-request')]
+    [string]$ApprovalPolicy = 'never',
+    [switch]$NoTrust,
     [string]$Model,
     [string]$ResumeSessionId,
     [switch]$ResumeLast,
@@ -97,10 +100,18 @@ if ($Review) {
 }
 
 if (-not $ResumeLast -and -not $ResumeSessionId -and -not $Review) {
+    if (-not $NoTrust) {
+        $argList.Add('--trust')
+    }
     $argList.Add('-C')
     $argList.Add($ProjectPath)
     $argList.Add('-s')
     $argList.Add($Sandbox)
+}
+
+if ($ApprovalPolicy) {
+    $argList.Add('-c')
+    $argList.Add("approval_policy=`"$ApprovalPolicy`"")
 }
 
 if ($Model) {
