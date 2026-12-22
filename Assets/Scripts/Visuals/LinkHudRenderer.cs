@@ -5,6 +5,7 @@ internal sealed class LinkHudRenderer
 {
     private readonly LinkUIStyle style;
     private readonly LinkQuipController quips;
+    private readonly GUIContent textContent = new GUIContent();
 
     internal LinkHudRenderer(LinkUIStyle style, LinkQuipController quips)
     {
@@ -12,7 +13,14 @@ internal sealed class LinkHudRenderer
         this.quips = quips;
     }
 
-    internal void Draw(LinkPart selected, bool outNow, bool splitView, LinkDemoLevel2D level, int joinedCount)
+    internal static Rect SignalButtonRect()
+    {
+        float scale = LinkUIStyle.HudScale;
+        return new Rect(Screen.width - 156 * scale, 56 * scale, 145 * scale, 38 * scale);
+    }
+
+    internal void Draw(LinkPart selected, bool outNow, bool splitView, LinkDemoLevel2D level, int joinedCount,
+        float signalFade, bool signalsActive, bool signalHovered)
     {
         if (Event.current.type != EventType.Repaint || !level) return;
         style.InitLettering();
@@ -30,11 +38,11 @@ internal sealed class LinkHudRenderer
             GUIUtility.RotateAroundPivot(angle, rect.center);
             GUI.color = color;
             label.fontSize = Mathf.Max(1, Mathf.RoundToInt(size * scale));
-            var content = new GUIContent(value);
-            float measured = label.CalcSize(content).x;
+            textContent.text = value;
+            float measured = label.CalcSize(textContent).x;
             if (measured > rect.width)
                 label.fontSize = Mathf.Max(1, Mathf.FloorToInt(label.fontSize * rect.width / measured));
-            GUI.Label(rect, content, label);
+            GUI.Label(rect, textContent, label);
             GUI.matrix = previous;
         }
 
@@ -107,6 +115,27 @@ internal sealed class LinkHudRenderer
             GUI.color = LinkUIStyle.Black;
             GUI.DrawTexture(new Rect(x, y, 145 * scale, 38 * scale), style.Shard);
             Text(new Rect(0, 0, 144, 38), 19, LinkTextCatalog.PauseHint, LinkUIStyle.PaperWhite, 0);
+        }
+
+        if (signalFade > 0f)
+        {
+            Rect button = SignalButtonRect();
+            x = button.x;
+            y = button.y;
+            float idle = .33f + .07f * Mathf.Sin(Time.time * 2f);
+            float alpha = signalsActive ? 1f : signalFade * (signalHovered ? .88f : idle);
+            Color paper = LinkUIStyle.PaperWhite;
+            Color ink = LinkUIStyle.Black;
+            paper.a = ink.a = alpha;
+            GUI.color = signalsActive ? paper : ink;
+            GUI.DrawTexture(button, style.Shard);
+            if (signalsActive)
+            {
+                GUI.color = new Color(.12f, .79f, .51f, alpha);
+                GUI.DrawTexture(new Rect(x + 12 * scale, y + 7 * scale, 5 * scale, 24 * scale), Texture2D.whiteTexture);
+            }
+            Text(new Rect(0, 0, 145, 38), 19, signalsActive ? LinkTextCatalog.SignalButtonOn : LinkTextCatalog.SignalButtonOff,
+                signalsActive ? ink : paper, 0);
         }
 
         GUI.color = old;

@@ -58,6 +58,23 @@ public sealed class LinkPlayer2D : MonoBehaviour
     private LinkPart? queuedPart;
     private Vector2 queuedTarget;
 
+    internal const float SignalHintDelaySeconds = 120f;
+    private float levelAttemptSeconds;
+    private bool mapSignalsEnabled;
+    private bool InMapAttempt => demoLevel && demoLevel.UsesPrefabMap && !demoLevel.Complete;
+    private float SignalButtonFade => InMapAttempt && levelAttemptSeconds > SignalHintDelaySeconds
+        ? Mathf.Clamp01((levelAttemptSeconds - SignalHintDelaySeconds) / 2.5f)
+        : 0f;
+    private bool SignalButtonVisible => SignalButtonFade > 0f;
+    private bool OverSignalButton => SignalButtonVisible && ui.HitSignalButton(input.Pointer);
+
+    private bool TryClickSignalButton()
+    {
+        if (!OverSignalButton) return false;
+        mapSignalsEnabled = !mapSignalsEnabled;
+        return true;
+    }
+
     internal int JoinedCount => tethers.AttachedArms + tethers.AttachedLegs + (tethers.HeadSeated ? 1 : 0);
 
 #if UNITY_EDITOR
@@ -68,6 +85,10 @@ public sealed class LinkPlayer2D : MonoBehaviour
     internal LinkGameFlow Flow => flow;
     internal LinkBody2D Bodies => bodies;
     internal LinkTethers2D Tethers => tethers;
+    internal float LevelAttemptSeconds { get => levelAttemptSeconds; set => levelAttemptSeconds = value; }
+    internal bool MapSignalsEnabled { get => mapSignalsEnabled; set => mapSignalsEnabled = value; }
+    internal bool IsSignalButtonVisible => SignalButtonVisible;
+    internal bool TryClickSignalButtonForTest() => TryClickSignalButton();
     internal LinkInputFrame CurrentInput { get => input; set => input = value; }
     internal LinkPart SelectedPart { get => selected; set => selected = value; }
     internal LinkPart? QueuedPart { get => queuedPart; set => queuedPart = value; }
@@ -173,6 +194,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
     {
         sound?.SetMusicVolume(musicVolume);
         if (demoLevel && flow.ReadMenus(inputSource.ReadMenu())) return;
+        if (flow.IsPlaying && InMapAttempt) levelAttemptSeconds += Time.deltaTime;
         input = inputSource.ReadPlay();
         jumpA |= input.Wasd.Jump;
         jumpB |= input.Arrows.Jump;
@@ -183,6 +205,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
             selected = (LinkPart)input.Selection;
         else if (input.Wheel != 0)
             selected = LinkInput2D.Cycle(selected, input.Wheel);
+        if (input.Throw && TryClickSignalButton()) return;
         if (input.Throw && TryTarget(selected, out Vector2 target))
         {
             queuedPart = selected;
@@ -335,6 +358,8 @@ public sealed class LinkPlayer2D : MonoBehaviour
 
     private void ResetPlayer(bool fresh = true)
     {
+        levelAttemptSeconds = 0f;
+        mapSignalsEnabled = false;
         ui.ClearQuip();
         tethers.Reset();
         bodies.Reset();
@@ -381,7 +406,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
             cameraRig.HeadView(tethers.Projectile(LinkPart.Head).position);
         Vector2 origin = (Vector2)bodies.Body(tethers.Owner(selected)).transform.position + tethers.LaunchOffset(selected);
         Vector2 target = default;
-        bool validAim = (!demoLevel || !demoLevel.IsPrologue) && TryTarget(selected, out target);
+        bool validAim = (!demoLevel || !demoLevel.IsPrologue) && !OverSignalButton && TryTarget(selected, out target);
         Vector2 aim = validAim ? AimDirection(selected, origin, target) : Vector2.zero;
         view.Render(bodies, tethers, movement, selected, origin, aim, validAim, Slack, EffectiveRopeLimit);
         comic?.Sync(demoLevel.ArtTheme, cameraRig.Sky);
@@ -408,9 +433,10 @@ public sealed class LinkPlayer2D : MonoBehaviour
             ui.DrawMenu(flow.Page, flow.Cursor, demoLevel);
             return;
         }
-        ui.DrawSignals(demoLevel, cameraRig, bodies, tethers, selected);
+        ui.DrawSignals(demoLevel, cameraRig, bodies, mapSignalsEnabled);
         cameraRig.DrawDivider();
-        ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount);
+        ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount,
+            SignalButtonFade, mapSignalsEnabled, OverSignalButton);
     }
 
     private void OnDestroy()

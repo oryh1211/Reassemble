@@ -16,9 +16,8 @@ internal sealed partial class LinkUI
     private readonly LinkHudRenderer hud;
     private readonly LinkMenuRenderer menu;
 
-    // Shared with LinkSignalVisuals partial.
-    private GUIStyle label => style.Label;
-    private void InitLettering() => style.InitLettering();
+    internal bool HitSignalButton(Vector2 pointer) =>
+        LinkHudRenderer.SignalButtonRect().Contains(new Vector2(pointer.x, Screen.height - pointer.y));
 
     public LinkUI()
     {
@@ -31,8 +30,9 @@ internal sealed partial class LinkUI
     public void Complain(string line) => quips.Complain(line);
     public void ClearQuip() => quips.Clear();
 
-    public void DrawHud(LinkPart selected, bool outNow, bool splitView, LinkDemoLevel2D level, int joinedCount) =>
-        hud.Draw(selected, outNow, splitView, level, joinedCount);
+    public void DrawHud(LinkPart selected, bool outNow, bool splitView, LinkDemoLevel2D level, int joinedCount,
+        float signalFade, bool signalsActive, bool signalHovered) =>
+        hud.Draw(selected, outNow, splitView, level, joinedCount, signalFade, signalsActive, signalHovered);
 
     internal static int HitMenu(LinkPage page, Vector2 mouse) => LinkMenuRenderer.HitMenu(page, mouse);
 

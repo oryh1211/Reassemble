@@ -10,6 +10,8 @@ internal static class LinkTextCatalog
     internal const string PauseHeading = "游戏暂停";
     internal const string SelectHeading = "关卡选择";
     internal const string PauseHint = "Esc  /  暂停";
+    internal const string SignalButtonOff = "信号电路";
+    internal const string SignalButtonOn = "电路 · 开";
 
     internal const string KeysPrologueAssemble = "按住鼠标右键  依次收回头和四肢     /     R  重新开始";
     internal const string KeysPrologueAdvance = "Space 或鼠标左键  继续     /     Esc  暂停";
