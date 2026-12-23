@@ -104,7 +104,44 @@ public sealed class LinkPlayer2D : MonoBehaviour
     internal bool PendingJumpA { get => jumpA; set => jumpA = value; }
     internal bool PendingJumpB { get => jumpB; set => jumpB = value; }
     internal bool PendingReset { get => reset; set => reset = value; }
-    internal void StopRouteTesting() { EditorRouteDriver = null; EditorRouteFail = null; }
+    private float? scaleBeforeRoute;
+
+    internal void BeginRouteTesting(float scale)
+    {
+        StopRouteTesting();
+        scaleBeforeRoute = Time.timeScale;
+        UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += StopRouteTesting;
+        UnityEditor.EditorApplication.playModeStateChanged += OnRouteModeChanged;
+        Application.logMessageReceived += OnRouteLog;
+        Time.timeScale = scale;
+    }
+
+    private void OnRouteModeChanged(UnityEditor.PlayModeStateChange state)
+    {
+        if (state == UnityEditor.PlayModeStateChange.ExitingPlayMode) StopRouteTesting();
+    }
+
+    private void OnRouteLog(string message, string stack, LogType type)
+    {
+        if (type == LogType.Exception || type == LogType.Assert || type == LogType.Error)
+            StopRouteTesting();
+    }
+
+    internal void StopRouteTesting()
+    {
+        EditorRouteDriver = null;
+        EditorRouteFail = null;
+        if (!scaleBeforeRoute.HasValue) return;
+        float restored = scaleBeforeRoute.Value;
+        scaleBeforeRoute = null;
+        UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= StopRouteTesting;
+        UnityEditor.EditorApplication.playModeStateChanged -= OnRouteModeChanged;
+        Application.logMessageReceived -= OnRouteLog;
+        if (flow != null) flow.RestoreRouteScale(restored);
+        else Time.timeScale = restored;
+    }
+
+    private void OnDisable() => StopRouteTesting();
     internal void AdvancePrologueLine()
     {
         if (demoLevel && demoLevel.IsPrologue && demoLevel.Prologue.TryAdvanceLine())
@@ -601,6 +638,9 @@ public sealed class LinkPlayer2D : MonoBehaviour
     {
         LinkPrintPass.SetTension(0f);
         LinkPrintPass.ClearTear();
+#if UNITY_EDITOR
+        StopRouteTesting();
+#endif
         flow?.RestoreTimeScale();
         cameraRig?.Restore();
         comic?.Dispose();

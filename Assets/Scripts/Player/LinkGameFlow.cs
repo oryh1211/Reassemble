@@ -138,6 +138,15 @@ internal sealed class LinkGameFlow
         return true;
     }
 
+#if UNITY_EDITOR
+    // A pause during a test may have cached the accelerated scale.
+    internal void RestoreRouteScale(float scale)
+    {
+        resumeScale = scale;
+        Time.timeScale = IsPlaying ? scale : 0f;
+    }
+#endif
+
     public void RestoreTimeScale()
     {
         if (Page != LinkPage.Play)
