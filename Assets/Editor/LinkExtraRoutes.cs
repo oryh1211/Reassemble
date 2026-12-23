@@ -3,6 +3,8 @@ using static LinkPart;
 
 internal static partial class LinkRouteTester
 {
+    private static int ringCastTick;
+
     private static void DriveExtra(LinkPlayer2D player, ref LinkInputFrame frame, float x)
     {
         var l = player.DemoLevel;
@@ -95,7 +97,48 @@ internal static partial class LinkRouteTester
             if (m.anchor.active) section++;
         }
 
-        if ((routeStage == 11 || routeStage == 18) && section < 5)
+        if (routeStage == 11 && section < 5)
+        {
+            var head = tethers.Projectile(Head);
+            switch (section)
+            {
+                case 0:
+                    if (At(1.4f)) Cast(Head, new Vector2(3f, -2f));
+                    break;
+                case 1:
+                    localFrame.Arrows = Approach(head.position.x, head.position.y < -1f ? 6.6f : 3.4f);
+                    if (PartNamed("头部感应 A").active)
+                    {
+                        Go(9f);
+                        player.PendingJumpA = true;
+                        section++;
+                    }
+                    break;
+                case 2:
+                    Go(9f);
+                    if (PartNamed("身体保险 B").active) section++;
+                    else localFrame.Arrows = Approach(head.position.x, 6.6f);
+                    break;
+                case 3:
+                    localFrame.Arrows = Approach(head.position.x, 11.45f);
+                    if (PartNamed("头部升降感应").active && PartNamed("反相气闸").active && m.transport.Top > -.05f)
+                    {
+                        if (on && x > 9.1f && x < 9.8f) player.PendingJumpA = true;
+                        if (At(11.2f)) section++;
+                    }
+                    else Go(9f);
+                    break;
+                case 4:
+                    player.SelectedPart = Head;
+                    localFrame.Reel = true;
+                    if (player.JoinedCount == 5 && At(14.4f) && l.Checkpoint >= 1) section++;
+                    break;
+            }
+            frame = localFrame;
+            return;
+        }
+
+        if (routeStage == 18 && section < 5)
         {
             switch (section)
             {
@@ -123,8 +166,19 @@ internal static partial class LinkRouteTester
                     case 6: Go(19.6f); if (x > 19.25f) Legs(15.6f); if (y > 4.95f && on) section++; break;
                     case 7: Go(28); Legs(15.6f); if (PartNamed("上身保险").active) section++; break;
                     case 8: JoinAt(31); break;
-                    case 9: Hook(m.anchor, 34.4f, RightArm); break;
-                    case 10: Swing(m.anchor, 1); break;
+                    case 9:
+                        localFrame.Reel = tethers.IsOut(RightArm);
+                        if (At(34.4f) && !localFrame.Reel && m.anchor.Pos.x < 39.8f)
+                        {
+                            ringCastTick = ticks;
+                            Cast(RightArm, m.anchor.Pos + Vector2.up * .55f);
+                        }
+                        break;
+                    case 10:
+                        // Stay on the ledge until the moving ring catches the arm.
+                        if (m.anchor.device.Activated) Swing(m.anchor, 1);
+                        else if ((ticks - ringCastTick) * Time.fixedDeltaTime > .8f) section = 9;
+                        break;
                     default: Exit(); break;
                 }
                 break;

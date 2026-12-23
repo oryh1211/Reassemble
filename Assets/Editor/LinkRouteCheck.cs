@@ -12,6 +12,7 @@ internal static partial class LinkRouteTester
 
     private static void Attach(LinkPlayer2D player)
     {
+        player.BeginRouteTesting(6f);
         player.EditorRouteDriver = DriveRoute;
         player.EditorRouteFail = reason => FailRoute(player, reason);
     }
@@ -144,7 +145,7 @@ internal static partial class LinkRouteTester
             player.CurrentInput = frame;
             return;
         }
-        if (++ticks * Time.fixedDeltaTime > (level.UsesPrefabMap ? 47f : 30f)) { FailRoute(player, level.Hint(bodies.IsSplit)); return; }
+        if (++ticks * Time.fixedDeltaTime > (routeStage is 9 or 10 or 11 ? 55f : level.UsesPrefabMap ? 47f : 30f)) { FailRoute(player, level.Hint(bodies.IsSplit)); return; }
         if (ticks < 12) { player.CurrentInput = frame; return; }
         float a = bodies.Body(0).position.x + bodies.LateralOffset(0);
         if (routeStage >= 11) { DriveExtra(player, ref frame, a); player.CurrentInput = frame; return; }
@@ -276,12 +277,13 @@ internal static partial class LinkRouteTester
             Walk(dest);
             return Mathf.Abs(x - dest) < .17f && Mathf.Abs(body.linearVelocity.x) < .24f && on;
         }
-        void Toss(LinkPart arm, Vector2 aim)
+        LinkMapItem PartNamed(string label) => System.Array.Find(m.items, p => p.name == label);
+        void Toss(LinkPart part, Vector2 aim, int? next = null)
         {
-            player.SelectedPart = arm;
-            player.QueuedPart = arm;
+            player.SelectedPart = part;
+            player.QueuedPart = part;
             player.QueuedTarget = aim;
-            section++;
+            section = next ?? (section + 1);
         }
 
         if (routeStage == 9)
@@ -315,15 +317,25 @@ internal static partial class LinkRouteTester
                     if (m.anchor.active) section++;
                     break;
                 case 6:
-                    localFrame.Reel = true;
-                    Walk(-1);
-                    if (Stop(-1) && y < 6.2f) section++;
-                    if (on && ((x < 27.45f && x > 25) || (x < 15.85f && x > 14) || (x < 6 && x > 4))) player.PendingJumpA = true;
+                    localFrame.Reel = x >= 20.6f || x < 9.5f;
+                    if (Stop(-1) && y < 6.2f && player.JoinedCount == 5) section++;
+                    if (on && x < 20.6f && x > 18.2f && !tethers.IsOut(LinkPart.LeftArm))
+                        Toss(LinkPart.LeftArm, body.position + new Vector2(-6f, 4f), 6);
+                    if (on && ((x < 27.45f && x > 25f) ||
+                        (x < 18.2f && x > 17.5f && tethers.IsOut(LinkPart.LeftArm)) ||
+                        (x < 5.1f && x > 4.4f))) player.PendingJumpA = true;
                     break;
                 case 7: if (Stop(-2.45f)) Toss(LinkPart.LeftArm, m.returnAnchor.Pos + Vector2.up * 2.65f); break;
                 case 8: localFrame.Reel = m.returnAnchor.device.Attached || m.returnAnchor.active; if (m.returnAnchor.active) section++; break;
                 case 9: localFrame.Reel = player.JoinedCount < 5; if (Stop(-15) && player.JoinedCount == 5) Toss(LinkPart.Head, new Vector2(-18, 11.84f)); break;
-                case 10: if (m.exit.Powered) { localFrame.Reel = true; Walk(m.exit.Pos.x); } break;
+                case 10:
+                    if (m.exit.Powered)
+                    {
+                        player.SelectedPart = LinkPart.Head;
+                        localFrame.Reel = true;
+                        Walk(m.exit.Pos.x);
+                    }
+                    break;
             }
         }
         else
@@ -349,7 +361,17 @@ internal static partial class LinkRouteTester
                     if (x < 34 && y > 9.8f && on) section++;
                     break;
                 case 4:
-                    if (Stop(31.3f) && m.transport.Pos.x > 27.8f) section++;
+                    if (!Stop(31.3f)) break;
+                    var power = PartNamed("摆渡电源");
+                    if (!power.active)
+                    {
+                        if (m.transport.Pos.x > 27.8f && !tethers.IsOut(LinkPart.LeftArm))
+                            Toss(LinkPart.LeftArm, power.Pos + Vector2.up * .3f, 4);
+                        else if (m.transport.Pos.x < 26f) localFrame.Reel = true;
+                        break;
+                    }
+                    localFrame.Reel = player.JoinedCount < 5;
+                    if (!localFrame.Reel && m.transport.Pos.x > 27.8f) section++;
                     break;
                 case 5:
                     Walk(m.transport.Pos.x - .35f);
@@ -361,7 +383,26 @@ internal static partial class LinkRouteTester
                     break;
                 case 7:
                     localFrame.Reel = true;
-                    if (Stop(11.5f) && System.Array.Exists(m.items, p => p.name == "Skybridge" && p.Top < 13.55f)) section++;
+                    if (Stop(11.5f) && PartNamed("Skybridge").Top < 13.55f && player.JoinedCount == 5)
+                        section = 70;
+                    break;
+                case 70:
+                    if (Stop(28f)) Toss(LinkPart.LeftLeg, new Vector2(28.90f, 13.75f));
+                    break;
+                case 71:
+                    if (PartNamed("左腿压板").active)
+                        Toss(LinkPart.RightLeg, new Vector2(29.95f, 13.75f));
+                    break;
+                case 72:
+                    if (PartNamed("左腿压板").active && PartNamed("右腿压板").active && tethers.AttachedLegs == 0)
+                        section++;
+                    break;
+                case 73:
+                    if (Stop(35.5f) && PartNamed("越梁保险").active) section++;
+                    break;
+                case 74:
+                    localFrame.Reel = true;
+                    if (player.JoinedCount == 5) section = 8;
                     break;
                 case 8:
                     localFrame.Reel = player.JoinedCount < 5;

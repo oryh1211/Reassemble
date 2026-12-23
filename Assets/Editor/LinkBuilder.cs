@@ -194,6 +194,7 @@ public sealed class LinkBuilder : EditorWindow
         var penalty=so.FindProperty("restriction");
         penalty.enumValueIndex=EditorGUILayout.Popup("能力限制",penalty.enumValueIndex,penalties);
         Field("rollHead","方向键滚头");Field("focusHalves","分身独立跟随");
+        Field("overviewZoom","Tab 览图缩放");
         Field("fallY","坠落复活线 Y");Field("spawn","出生点");Field("exit","出口");
         so.ApplyModifiedProperties();
         if(m.spawn)

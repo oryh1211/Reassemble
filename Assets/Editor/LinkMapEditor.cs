@@ -105,6 +105,8 @@ public static class LinkMapEditor
             foreach(var source in new[]{p.keepUntil,p.reverseWhen,p.enableAfter})
                 if(source && (source==p || !all.Contains(source)))Bad("附加信号无效",p);
             if(p.deployFrom && (!all.Contains(p.deployFrom) || p.deployFrom.kind!=LinkPiece.Circle || p.deployFrom.to!=p))Bad("展开平台的圆环或落点引用错误",p);
+            if(p.followPlatform && (p.followPlatform==p || !all.Contains(p.followPlatform) || p.followPlatform.kind!=LinkPiece.MovingPlatform))
+                Bad("随动目标必须是本关有效的 MovingPlatform",p);
             if(p.inputs.Any(s=>!s || s==p || !all.Contains(s))) Bad("Inputs 连接无效",p);
             if(p.kind==LinkPiece.Gate && p.inputs.Length==0)Bad("门没有信号源",p);
             if((p.kind==LinkPiece.Circle || p.kind==LinkPiece.Triangle) && (!p.from || !p.to))Bad("请设置 From 和 To 平台",p);
@@ -150,7 +152,7 @@ public class LinkPieceInspector : Editor
         EditorGUILayout.LabelField("类型",obj.kind.ToString());
         if(obj.kind==LinkPiece.PressurePlate || obj.kind==LinkPiece.SplitPad)
         { Field("latch","锁存");Field("inputs","前置信号"); }
-        if(obj.kind==LinkPiece.Square || obj.kind==LinkPiece.Circle || obj.kind==LinkPiece.Triangle || obj.kind==LinkPiece.Hexagon)
+        if(obj.kind==LinkPiece.Diamond || obj.kind==LinkPiece.Square || obj.kind==LinkPiece.Circle || obj.kind==LinkPiece.Triangle || obj.kind==LinkPiece.Hexagon)
         { Field("inputs","前置信号"); }
         if(obj.kind==LinkPiece.Floor) Field("deployFrom","展开所需圆环");
         switch(obj.kind)
@@ -165,13 +167,25 @@ public class LinkPieceInspector : Editor
             case LinkPiece.SplitPad:
                 Field("form","分裂形态");Field("owner","上或左 0 / 下或右 1");break;
             case LinkPiece.CameraZone:
-                Field("cameraOffset","镜头偏移");Field("zoom","视野增量");break;
+                Field("cameraOffset","镜头偏移");Field("zoom","视野增量");Field("affectSplitOffset","分屏偏移");break;
             case LinkPiece.Checkpoint:Field("order","顺序 Order");goto case LinkPiece.Exit;
             case LinkPiece.MovingPlatform:
                 Field("keepUntil","保持升起信号");Field("reverseWhen","复位信号");Field("travel","行程");Field("arcWidth","弧线横向偏移");Field("speed","速度");goto case LinkPiece.Exit;
             case LinkPiece.Gate:Field("enableAfter","启用闸门信号");Field("keepUntil","旁路信号");Field("latch","常开锁存");goto case LinkPiece.Exit;
             case LinkPiece.Exit:Field("inputs","信号源 Inputs");break;
         }
+        if(obj.kind is LinkPiece.Diamond or LinkPiece.Circle or LinkPiece.Triangle)
+            Field("reusable","可重复使用");
+        if(obj.kind is LinkPiece.Square or LinkPiece.PressurePlate or LinkPiece.SplitPad or LinkPiece.Gate)
+            Field("holdSeconds","限时保持秒数");
+        if(obj.kind is LinkPiece.Square or LinkPiece.Diamond or LinkPiece.Hexagon or LinkPiece.Circle or LinkPiece.Triangle
+            or LinkPiece.PressurePlate or LinkPiece.SplitPad or LinkPiece.MovingPlatform or LinkPiece.Gate or LinkPiece.Exit)
+        {
+            Field("anyInput","任意输入 OR");
+            Field("invertInput","信号反转 NOT");
+        }
+        if(obj.kind is not (LinkPiece.Floor or LinkPiece.SpawnPoint or LinkPiece.Exit or LinkPiece.CameraZone or LinkPiece.MovingPlatform))
+            Field("followPlatform","随动平台");
         serializedObject.ApplyModifiedProperties();
     }
 }
