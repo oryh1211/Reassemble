@@ -138,25 +138,6 @@ internal static partial class LinkRouteTester
             return;
         }
 
-        if (routeStage == 18 && section < 5)
-        {
-            switch (section)
-            {
-                case 0: if (At(1.4f)) Cast(Head, new Vector2(3, -2)); break;
-                case 1: localFrame.Arrows = Approach(tethers.Projectile(Head).position.x, 3.4f); if (tethers.Projectile(Head).position.y < -1) section++; break;
-                case 2:
-                    localFrame.Arrows = Approach(tethers.Projectile(Head).position.x, 11.4f);
-                    Go(9);
-                    if (x < 2 && on) player.PendingJumpA = true;
-                    if (m.transport.Top > -.05f) section++;
-                    break;
-                case 3: Recall(9); break;
-                case 4: if (on && x < 9.6f) player.PendingJumpA = true; if (At(14.5f)) section++; break;
-            }
-            frame = localFrame;
-            return;
-        }
-
         switch (routeStage)
         {
             case 11:
@@ -568,35 +549,233 @@ internal static partial class LinkRouteTester
             }
 
             case 18:
+            {
+                var head = tethers.Projectile(Head);
+                var lower = bodies.Body(1);
+                var legRing = PartNamed("金顶腿环");
+                var cloudRing = PartNamed("云端天车环");
+                var timer = PartNamed("终闸开关");
                 switch (section)
                 {
-                    case 5: Cast(RightLeg, new Vector2(17.6f, 2)); break;
-                    case 6: if (System.Array.Exists(m.items, p => p.kind == LinkPiece.Square && p.inputs.Length == 0 && p != m.firstSwitch && p.active)) section++; break;
-                    case 7: Recall(19.45f); break;
-                    case 8: Hook(m.anchor, 19.45f, RightArm); break;
-                    case 9: Pull(); break;
-                    case 10: Recall(30); break;
-                    case 11: Cast(RightArm, new Vector2(26.7f, 4.35f)); break;
-                    case 12: if (At(23)) section++; break;
-                    case 13: Recall(21.6f); break;
-                    case 14: Cast(Head, new Vector2(18.4f, 6.69f)); break;
-                    case 15: if (l.SpringActive) Recall(15.5f); break;
-                    case 16: Pair(12, 15, 13.5f, System.Array.Find(m.items, p => p.kind == LinkPiece.Gate && p.inputs.Length == 2)); break;
-                    case 17: if (At(1)) section++; if (on && x < 9.5f && x > 9) player.PendingJumpA = true; break;
-                    case 18: Hook(m.returnAnchor, 3.3f, RightArm); break;
-                    case 19: Swing(m.returnAnchor, 1); break;
-                    case 20: Recall(17.2f); break;
-                    case 21: player.PendingToggle = LinkForm.Waist; section++; break;
-                    case 22: Go(19.75f); if (x > 19.4f) Legs(15.2f); if (y > 13.7f && on) section++; break;
-                    case 23: Go(28); Legs(15.2f); if (PartNamed("上身保险").active) section++; break;
-                    case 24: Go(24); Legs(17.5f); if (System.Array.Find(m.items, p => p.kind == LinkPiece.Circle && p != m.returnAnchor).from.Top < 7.72f) section++; break;
-                    case 25: Go(24); Legs(19.75f); if (bodies.Body(1).position.y > 14.35f) section++; break;
-                    case 26: JoinAt(24); break;
-                    case 27: Hook(System.Array.Find(m.items, p => p.kind == LinkPiece.Circle && p != m.returnAnchor), 19.62f, RightArm); break;
-                    case 28: Swing(System.Array.Find(m.items, p => p.kind == LinkPiece.Circle && p != m.returnAnchor), -1); break;
+                    // Roll into the first step before crossing the gap with the body.
+                    case 0: Cast(RightArm, PartNamed("五体延绳").Pos + Vector2.up * .15f); break;
+                    case 1:
+                        if (PartNamed("五体延绳").active) Recall(5.35f);
+                        break;
+                    case 2: Cast(Head, new Vector2(6.95f, -2f)); break;
+                    case 3:
+                        localFrame.Arrows = Approach(head.position.x, head.position.y < -.85f ? 10.5f : 7.35f);
+                        if (m.firstSwitch.active)
+                        {
+                            Go(11.2f);
+                            player.PendingJumpA = true;
+                            section++;
+                        }
+                        break;
+                    case 4:
+                        Go(11.2f);
+                        localFrame.Arrows = Approach(head.position.x, 12.6f);
+                        if (PartNamed("中桥板").active && PartNamed("底阶反相气闸").active) section++;
+                        break;
+                    case 5:
+                        Go(14.5f);
+                        localFrame.Arrows = Approach(head.position.x, 16.9f);
+                        if (PartNamed("底阶升梯开关").active && m.transport.Top > -.05f) section++;
+                        break;
+                    case 6:
+                        player.SelectedPart = Head;
+                        localFrame.Reel = true;
+                        if (At(16.9f) && player.JoinedCount == 5) section++;
+                        break;
+                    case 7:
+                        if (At(20.5f) && l.Checkpoint >= 1)
+                            Cast(RightLeg, PartNamed("脚踏开关").Pos + Vector2.up * .2f);
+                        break;
+
+                    // Pull up through the one-way corridor, then release the timed plate.
+                    case 8:
+                        if (PartNamed("脚踏开关").active) Recall(26.2f);
+                        break;
+                    case 9:
+                        if (At(26.2f) && !tethers.IsOut(RightArm))
+                        {
+                            ringCastTick = ticks;
+                            Cast(RightArm, m.anchor.Pos + Vector2.up * 2.65f);
+                        }
+                        else localFrame.Reel = tethers.IsOut(RightArm);
+                        break;
+                    case 10:
+                        if (m.anchor.device.Activated) Pull();
+                        else if ((ticks - ringCastTick) * Time.fixedDeltaTime > .95f) section = 9;
+                        break;
+                    case 11: Recall(35.2f); break;
+                    case 12: Cast(RightArm, m.pressure.Pos + Vector2.up * .12f); break;
+                    case 13:
+                        if (m.pressure.active && PartNamed("中层回廊桥").Top > 4.95f) section++;
+                        break;
+                    case 14:
+                        localFrame.Reel = true;
+                        Go(26f);
+                        if (PartNamed("中层保险").active && player.JoinedCount == 5) section++;
+                        break;
+                    case 15:
+                        if (At(24.5f) && l.Checkpoint >= 2) Cast(Head, PartNamed("反向弹射").Pos);
+                        break;
+                    case 16: if (l.SpringActive) Recall(18.7f); break;
+                    case 17: Pair(17.2f, 20.2f, 18.7f, m.mainGate); break;
+                    case 18:
+                        Go(7.5f);
+                        if (on && x <= 16.5f) Cast(RightArm, new Vector2(7.5f, 6f));
+                        break;
+                    case 19:
+                        Go(7.5f);
+                        if (on && x <= 15.15f && tethers.IsOut(RightArm))
+                        {
+                            player.PendingJumpA = true;
+                            section++;
+                        }
+                        break;
+                    case 20:
+                        Go(7.5f);
+                        if (on && y > 9f && x < 8.55f) section++;
+                        break;
+
+                    // Land before reeling so each anchor records a real traversal.
+                    case 21: Recall(7.8f); break;
+                    case 22: Hook(m.returnAnchor, 7.8f, RightArm); break;
+                    case 23: if (m.returnAnchor.device.Activated) Swing(m.returnAnchor, 1); break;
+                    case 24: Recall(18.5f); break;
+                    case 25:
+                        if (bodies.IsSplit) section++;
+                        else if (l.Checkpoint >= 3 && At(26.65f)) player.PendingToggle = LinkForm.Waist;
+                        break;
+                    case 26:
+                        Go(26.65f);
+                        Legs(31.2f);
+                        if (bodies.IsGrounded(1) && Mathf.Abs(lower.position.x - 31.2f) < .17f &&
+                            Mathf.Abs(lower.linearVelocity.x) < .25f)
+                            Cast(LeftLeg, legRing.Pos + Vector2.up * .55f);
+                        break;
+                    case 27:
+                        if (legRing.device.Attached || lower.position.x < 38f)
+                            localFrame.Arrows = new LinkControl(1f, false, false);
+                        else Legs(40.5f);
+                        if (legRing.device.Attached && lower.position.x > legRing.Pos.x + 1f)
+                            player.PendingJumpB = true;
+                        if (legRing.device.Traversed) section++;
+                        break;
+                    case 28:
+                        Legs(40.5f);
+                        localFrame.Pointer = new Vector2(Screen.width * .5f, Screen.height * .25f);
+                        localFrame.Reel = true;
+                        // The upper half's pivot is at its feet in Waist form.
+                        if (player.JoinedCount == 5 && on && bodies.HeadOffset().y + y > 16.5f &&
+                            PartNamed("金顶升降机").Top > 15.98f) section++;
+                        break;
+                    case 29:
+                        Legs(40.5f);
+                        if (At(29.8f))
+                        {
+                            // Arrow keys steer the legs in Waist form. Use the high ballistic
+                            // arc through the clearance point so the head drops onto the sensor.
+                            Vector2 origin = body.position + tethers.LaunchOffset(Head);
+                            Vector2 delta = new Vector2(33.2f, 19.8f) - origin;
+                            float gravity = -Physics2D.gravity.y;
+                            const float speedSquared = 11.5f * 11.5f;
+                            float rise = speedSquared + Mathf.Sqrt(speedSquared * speedSquared -
+                                gravity * (gravity * delta.x * delta.x + 2f * delta.y * speedSquared));
+                            Cast(Head, origin + new Vector2(gravity * delta.x, rise));
+                        }
+                        break;
+                    case 30:
+                        Legs(40.5f);
+                        if (head.position.x > 33.3f && head.position.y < 16.6f)
+                        {
+                            player.SelectedPart = Head;
+                            localFrame.Pointer = new Vector2(Screen.width * .5f, Screen.height * .75f);
+                            localFrame.Reel = true;
+                        }
+                        if (PartNamed("顶缝头感").active) section++;
+                        break;
+                    case 31:
+                        Legs(40.5f);
+                        player.SelectedPart = Head;
+                        localFrame.Pointer = new Vector2(Screen.width * .5f, Screen.height * .75f);
+                        localFrame.Reel = true;
+                        if (tethers.HeadSeated) section++;
+                        break;
+                    case 32:
+                        Go(36.5f);
+                        Legs(40.5f);
+                        if (PartNamed("上身保险").active) section++;
+                        break;
+                    case 33:
+                        Go(38f);
+                        Legs(44.8f);
+                        if (lower.position.y > 16.6f && bodies.IsGrounded(1) &&
+                            PartNamed("下身接驳舱").Top > 15.98f) section++;
+                        break;
+                    case 34: JoinAt(38f); break;
+
+                    // The first jump consumed the charge. Stretch again before starting the clock.
+                    case 35:
+                        if (At(38f) && l.Checkpoint >= 4)
+                            Cast(RightArm, PartNamed("穹顶弹簧").Pos + Vector2.up * .3f);
+                        break;
+                    case 36: if (l.SpringActive) Recall(35f); break;
+                    case 37:
+                        if (!bodies.IsSplit) player.PendingToggle = LinkForm.Vertical;
+                        else
+                        {
+                            Go(33.5f);
+                            float rightX = lower.position.x + bodies.LateralOffset(1);
+                            localFrame.Arrows = Approach(rightX, 36.5f);
+                            if (rightX - x > 2.6f && on && bodies.IsGrounded(1)) section++;
+                        }
+                        break;
+                    case 38:
+                        if (!bodies.IsSplit) section++;
+                        else
+                        {
+                            Go(35f);
+                            float rightX = lower.position.x + bodies.LateralOffset(1);
+                            localFrame.Arrows = Approach(rightX, 35f);
+                            if (Mathf.Abs(x - rightX) < .5f && on && bodies.IsGrounded(1))
+                                player.PendingToggle = LinkForm.Vertical;
+                        }
+                        break;
+                    case 39:
+                        // Start the timer near the west turnaround so the hook meets the returning rail.
+                        if (At(28.5f) && cloudRing.Pos.x < 16.75f)
+                            Cast(RightArm, timer.Pos + Vector2.up * .95f);
+                        break;
+                    case 40:
+                        if (timer.active) Recall(28.5f);
+                        break;
+                    case 41:
+                        Go(4f);
+                        if (on && x <= 26.1f)
+                        {
+                            player.PendingJumpA = true;
+                            section++;
+                        }
+                        break;
+                    case 42:
+                        Go(4f);
+                        if (y > 20.4f)
+                            Cast(RightArm, cloudRing.Pos + Vector2.up * .6f);
+                        break;
+                    case 43: Swing(cloudRing, -1); break;
+                    case 44: Recall(11.5f); break;
+                    case 45:
+                        if (timer.active && timer.holdRemaining > 1.1f) section = 47;
+                        else if (At(12.9f) && !timer.active) Cast(RightArm, timer.Pos + Vector2.up * 1.9f);
+                        break;
+                    case 46: if (timer.active) Recall(12.9f); break;
                     default: Exit(); break;
                 }
                 break;
+            }
         }
         frame = localFrame;
     }

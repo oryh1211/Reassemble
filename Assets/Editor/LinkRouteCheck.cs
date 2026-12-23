@@ -145,7 +145,7 @@ internal static partial class LinkRouteTester
             player.CurrentInput = frame;
             return;
         }
-        if (++ticks * Time.fixedDeltaTime > (level.UsesPrefabMap ? 58f : 30f)) { FailRoute(player, level.Hint(bodies.IsSplit)); return; }
+        if (++ticks * Time.fixedDeltaTime > (level.UsesPrefabMap ? 72f : 30f)) { FailRoute(player, level.Hint(bodies.IsSplit)); return; }
         if (ticks < 12) { player.CurrentInput = frame; return; }
         float a = bodies.Body(0).position.x + bodies.LateralOffset(0);
         if (routeStage >= 11) { DriveExtra(player, ref frame, a); player.CurrentInput = frame; return; }
