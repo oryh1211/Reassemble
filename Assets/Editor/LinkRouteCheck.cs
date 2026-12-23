@@ -117,7 +117,7 @@ internal static partial class LinkRouteTester
         {
             routeStage = level.CurrentIndex;
             if (level.SpringActive) { FailRoute(player, "spring active before switch"); return; }
-            ticks = 0; section = 0;
+            ticks = 0; section = 0; ringCastTick = 0;
             jumped = launched = castAnchor = castHead = climbed = false;
             for (int i = 0; routeStage <= 10 && i < 5; i++)
             {
@@ -145,7 +145,7 @@ internal static partial class LinkRouteTester
             player.CurrentInput = frame;
             return;
         }
-        if (++ticks * Time.fixedDeltaTime > (routeStage is 9 or 10 or 11 ? 55f : level.UsesPrefabMap ? 47f : 30f)) { FailRoute(player, level.Hint(bodies.IsSplit)); return; }
+        if (++ticks * Time.fixedDeltaTime > (level.UsesPrefabMap ? 58f : 30f)) { FailRoute(player, level.Hint(bodies.IsSplit)); return; }
         if (ticks < 12) { player.CurrentInput = frame; return; }
         float a = bodies.Body(0).position.x + bodies.LateralOffset(0);
         if (routeStage >= 11) { DriveExtra(player, ref frame, a); player.CurrentInput = frame; return; }

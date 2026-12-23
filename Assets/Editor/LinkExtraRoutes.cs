@@ -189,17 +189,45 @@ internal static partial class LinkRouteTester
                     case 1: if (l.Hit) Recall(3); break;
                     case 2: player.PendingToggle = LinkForm.Vertical; section++; break;
                     case 3:
+                        if (!bodies.IsSplit) { section++; break; }
                         float b = bodies.Body(1).position.x + bodies.LateralOffset(1);
-                        Go(l.GateOpen ? 15.5f : 5.45f);
-                        localFrame.Arrows = Approach(b, l.GateOpen ? 15.5f : bodies.Body(1).position.y > 3.7f ? 12 : 8.25f);
-                        if (l.GateOpen && Mathf.Abs(x - b) < .55f && x > 15) { player.PendingToggle = LinkForm.Vertical; section++; }
+                        // GateOpen is the lower passage at 11, not the latched gate at 17.
+                        var tier1Gate = System.Array.Find(m.items, p => p.kind == LinkPiece.Gate &&
+                            p.name == "信号闸" && Mathf.Abs(p.Pos.x - 17f) < .02f);
+                        bool through = tier1Gate.active;
+                        Go(through ? 15.5f : l.GateOpen ? 13f : 5.45f);
+                        localFrame.Arrows = Approach(b, through ? 15.5f : bodies.Body(1).position.y > 3.7f ? 12f : 8.25f);
+                        if (through && Mathf.Abs(x - b) < .55f && x > 15f && on && bodies.IsGrounded(1))
+                            player.PendingToggle = LinkForm.Vertical;
                         break;
-                    case 4: if (At(20.45f)) { player.PendingToggle = LinkForm.Waist; section++; } break;
-                    case 5: Go(22.6f); if (x > 22.3f) Legs(18.8f); if (on && y > 4.9f) section++; break;
+                    case 4:
+                        if (At(28.8f))
+                            Cast(LeftLeg, PartNamed("配重压板").Pos + Vector2.up * .28f);
+                        // The idle lift lip is .18 m above the tunnel. Step over it only if blocked.
+                        else if (on && x > 27f && x < 27.4f && Mathf.Abs(body.linearVelocity.x) < .1f)
+                            player.PendingJumpA = true;
+                        else if (!on && x > 27f)
+                            localFrame.Wasd = new LinkControl(Mathf.Clamp(28.8f - x, -.25f, .25f), false, false);
+                        break;
+                    case 5:
+                        var lift = PartNamed("反相配重梯");
+                        if (!on || !PartNamed("配重压板").active || lift.Top < 4.97f || y < 5.5f) break;
+                        if (x < lift.Left || x > lift.Right) break;
+                        // Hop fixes horizontal velocity at takeoff for the entire flight.
+                        localFrame.Wasd = new LinkControl(Mathf.Clamp01((32f - x) / 5.15f), false, false);
+                        player.PendingJumpA = true;
+                        section++;
+                        break;
                     case 6:
-                        Go(32); Legs(18.8f); if (on && x > 27 && x < 28) player.PendingJumpA = true;
-                        if (m.exit.inputs[0].active) section++; break;
-                    case 7: JoinAt(34.85f); break;
+                        if (!on || y < 5.5f || !tethers.IsOut(LeftLeg) || !PartNamed("配重压板").active) break;
+                        if (x < 31.2f) { localFrame.Wasd = new LinkControl(.65f, false, false); player.PendingJumpA = true; }
+                        else if (x <= m.anchor.from.Right)
+                            Cast(LeftArm, m.anchor.Pos + Vector2.up * 1.65f);
+                        break;
+                    case 7: Pull(); break;
+                    case 8: Recall(41.5f); break;
+                    case 9: Cast(Head, PartNamed("顶廊开关").Pos + Vector2.up * .44f); break;
+                    case 10: if (PartNamed("顶廊开关").active) { Exit(); section++; } break;
                     default: Exit(); break;
                 }
                 break;
@@ -210,14 +238,57 @@ internal static partial class LinkRouteTester
                     case 1: if (l.Hit) Recall(2); break;
                     case 2: Cast(LeftArm, m.pressure.Pos + Vector2.up * .12f); break;
                     case 3: if (At(11.8f) && y > 6.2f) section++; break;
-                    case 4: Hook(m.anchor, 9.3f, RightArm); break;
-                    case 5: Swing(m.anchor, -1); break;
-                    case 6: Recall(-7); if (on && x < -.8f && x > -2) player.PendingJumpA = true; break;
-                    case 7: Go(-11); if (PartNamed("登舱").active) section++; break;
-                    case 8: if (y > 11.59f && on) section++; break;
-                    case 9: if (At(-5)) section++; break;
-                    case 10: Pair(-7, -1.4f, -4.2f, m.exit.inputs[1]); break;
-                    default: Exit(); if (on && x > 2.2f && x < 3) player.PendingJumpA = true; break;
+                    case 4: if (At(9.3f)) section++; break;
+                    case 5: Recall(9.3f); break;
+                    case 6:
+                        if (m.pressure.active && m.pressure.holdRemaining > 0f)
+                            Hook(m.anchor, 9.3f, RightArm);
+                        else FailRoute(player, "留手余电已耗尽");
+                        break;
+                    case 7: Swing(m.anchor, -1); break;
+                    case 8: Recall(-7); if (on && x < -.8f && x > -2) player.PendingJumpA = true; break;
+                    case 9: Go(-11); if (PartNamed("登舱").active) section++; break;
+                    case 10:
+                        var ring = PartNamed("摩天轮挂环");
+                        localFrame.Reel = tethers.IsOut(RightArm);
+                        if (on && !localFrame.Reel && y > 9.9f && ring.from.Top > 9.56f && Mathf.Abs(ring.from.Pos.x + 11f) < .15f)
+                        {
+                            ringCastTick = ticks;
+                            Cast(RightArm, ring.Pos + Vector2.up * .45f);
+                        }
+                        break;
+                    case 11:
+                        var wheel = PartNamed("摩天轮挂环");
+                        if (!wheel.device.Activated)
+                        {
+                            if ((ticks - ringCastTick) * Time.fixedDeltaTime > .8f) section = 10;
+                            break;
+                        }
+                        localFrame.Wasd = new LinkControl(1, false, false);
+                        if (wheel.device.Attached && x > wheel.Pos.x + 1f)
+                            player.PendingJumpA = true;
+                        if (wheel.device.Traversed) section++;
+                        break;
+                    case 12: Recall(-1f); break;
+                    case 13: Pair(-2.5f, 2.5f, 0f, m.exit.inputs[2]); break;
+                    case 14:
+                        Go(18f);
+                        if (x >= 3.2f) Cast(LeftArm, new Vector2(x + 6f, 13.5f));
+                        break;
+                    case 15:
+                        Go(18f);
+                        if (x >= 4f && tethers.IsOut(LeftArm)) Cast(RightArm, new Vector2(x + 6f, 13.5f));
+                        break;
+                    case 16:
+                        Go(18f);
+                        if (on && x >= 5.9f && x <= 6.3f && tethers.AttachedArms == 0)
+                        {
+                            player.PendingJumpA = true;
+                            section++;
+                        }
+                        break;
+                    case 17: Go(18f); if (on && x >= 15.1f && y > 11f) section++; break;
+                    default: Exit(); break;
                 }
                 break;
             case 14:
@@ -227,18 +298,72 @@ internal static partial class LinkRouteTester
                     case 1: if (l.Hit) Recall(2); break;
                     case 2: Pair(4, 7, 5.5f, m.mainGate); break;
                     case 3: if (At(16)) section++; if (on && x > 9.5f && x < 10) player.PendingJumpA = true; break;
-                    case 4: Hook(m.anchor, 14.55f, LeftArm); break;
-                    case 5: Pull(); break;
-                    case 6: Recall(1); break;
-                    case 7: Hook(m.returnAnchor, 4.95f, RightArm); break;
-                    case 8: Swing(m.returnAnchor, 1); break;
-                    case 9: Recall(19); break;
-                    case 10: Hook(System.Array.Find(m.items, p => p.kind == LinkPiece.Triangle && p != m.anchor), 21.45f, RightArm); break;
-                    case 11: var tx = System.Array.Find(m.items, p => p.kind == LinkPiece.Triangle && p != m.anchor); localFrame.Reel = tx.device.Attached || tx.active; if (tx.active) section++; break;
-                    case 12: Recall(31); break;
-                    case 13: Pair(33, 36, 34.5f, m.exit.inputs[1].inputs[0]); break;
-                    case 14: if (At(37)) Cast(Head, new Vector2(40, 14.64f)); break;
-                    case 15: if (m.exit.inputs[1].active) Recall(39); break;
+                    case 4:
+                        // Wait for the descent so the carrier stays in range during the throw.
+                        if (At(14.55f) && m.anchor.Pos.y >= 11.4f) section++;
+                        break;
+                    case 5:
+                        if (At(14.55f) && m.anchor.Pos.y > 9.8f && m.anchor.Pos.y < 10.15f)
+                        {
+                            Cast(LeftArm, m.anchor.Pos + Vector2.up * 2.5f);
+                        }
+                        break;
+                    case 6:
+                        if (!m.anchor.device.Attached && !m.anchor.device.Activated) Go(14.05f);
+                        Pull();
+                        break;
+                    case 7: Recall(1); break;
+                    case 8:
+                        // The reusable triangle also accepts the right arm. Let it clear the shot.
+                        if (At(4.95f) && m.anchor.Pos.y > 11.5f)
+                            Cast(RightArm, m.returnAnchor.Pos + Vector2.up * .55f);
+                        break;
+                    case 9: Swing(m.returnAnchor, 1); break;
+                    case 10: Recall(14.5f); break;
+                    case 11: Cast(Head, PartNamed("二段弹簧").Pos + Vector2.up * .44f); break;
+                    case 12: if (PartNamed("二段弹簧").active) Recall(17f); break;
+                    case 13:
+                        // Only the first gate checks spring readiness. Stretch fully before merging.
+                        if (!bodies.IsSplit) { player.PendingToggle = LinkForm.Vertical; break; }
+                        float rightX = bodies.Body(1).position.x + bodies.LateralOffset(1);
+                        Go(18f);
+                        localFrame.Arrows = Approach(rightX, 21f);
+                        if (PartNamed("二段起跳闸").active && rightX - x >= 2.5f) section++;
+                        break;
+                    case 14:
+                        if (!bodies.IsSplit) { section++; break; }
+                        Go(19.5f);
+                        float otherX = bodies.Body(1).position.x + bodies.LateralOffset(1);
+                        localFrame.Arrows = Approach(otherX, 19.5f);
+                        if (Mathf.Abs(x - otherX) < .6f && Mathf.Abs(x - 19.5f) < .35f)
+                            player.PendingToggle = LinkForm.Vertical;
+                        break;
+                    case 15:
+                        Go(35f);
+                        if (x >= 21.5f) Cast(RightArm, new Vector2(x + 6f, 11f));
+                        break;
+                    case 16:
+                        Go(35f);
+                        if (on && x >= 23.8f && x <= 24.2f && tethers.AttachedArms == 1)
+                        {
+                            player.PendingJumpA = true;
+                            section++;
+                        }
+                        break;
+                    case 17: Go(35f); if (on && x >= 32.2f && y > 11f) section++; break;
+                    case 18: Recall(37.45f); break;
+                    case 19:
+                    case 20:
+                        var high = System.Array.Find(m.items, p => p.kind == LinkPiece.Triangle && p != m.anchor);
+                        if (section == 19) { Hook(high, 37.45f, RightArm); break; }
+                        if (!high.device.Attached && !high.device.Activated) Go(39.3f);
+                        localFrame.Reel = high.device.Attached || high.active;
+                        if (high.device.Traversed) section++;
+                        break;
+                    case 21: Recall(47f); break;
+                    case 22: Pair(49f, 52f, 50.5f, m.exit.inputs[1].inputs[0]); break;
+                    case 23: if (At(53f)) Cast(Head, m.exit.inputs[1].Pos + Vector2.up * .44f); break;
+                    case 24: if (m.exit.inputs[1].active) { Exit(); section++; } break;
                     default: Exit(); break;
                 }
                 break;
