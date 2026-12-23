@@ -11,8 +11,8 @@ internal static class LinkTextCatalog
     internal const string PauseHeading = "游戏暂停";
     internal const string SelectHeading = "关卡选择";
     internal const string PauseHint = "Esc  /  暂停";
-    internal const string SignalButtonOff = "信号电路";
-    internal const string SignalButtonOn = "电路 · 开";
+    internal const string SignalButtonOff = "开启提示";
+    internal const string SignalButtonOn = "提示 · 开";
 
     internal const string KeysPrologueAssemble = "按住鼠标右键  依次收回头和四肢     /     R  重新开始";
     internal const string KeysPrologueAdvance = "Space 或鼠标左键  继续     /     Esc  暂停";
@@ -34,7 +34,11 @@ internal static class LinkTextCatalog
 
     internal static string MenuButtonLabel(LinkPage page, int index)
     {
-        if (page == LinkPage.Pause) return index == 0 ? "继续" : index == 1 ? LinkPrintPass.QualityLabel : "退出到标题";
+        if (page == LinkPage.Pause)
+            return index == 0 ? "继续"
+                : index == 1 ? LinkHintSettings.ToggleLabel
+                : index == 2 ? LinkPrintPass.QualityLabel
+                : "退出到标题";
         if (page == LinkPage.Select)
             return index == LinkUI.PrevPageSlot ? "上一页  PgUp"
                 : index == LinkUI.NextPageSlot ? "下一页  PgDn"

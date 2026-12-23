@@ -4,6 +4,7 @@ using UnityEngine.SceneManagement;
 // Runs Campaign and Workshop prefab maps independently from tutorial scene objects.
 internal sealed class LinkPrefabMapRunner
 {
+    private readonly LinkCampaignHints hints = new LinkCampaignHints();
     private LinkCampaignMap map;
     private float savedNotice;
     private float controlUntil;
@@ -11,6 +12,10 @@ internal sealed class LinkPrefabMapRunner
     private bool sawHead;
     private bool tunnelDone;
     private bool airborne, missing;
+    private bool headSeated = true;
+    private int attachedArms = 2, attachedLegs = 2;
+    private Vector2 primaryPos, secondaryPos;
+    private LinkMechanisms2D releasedAnchor;
 
     internal LinkCampaignMap Map => map;
     internal LinkMechanisms2D CurrentAnchor { get; private set; }
@@ -60,12 +65,16 @@ internal sealed class LinkPrefabMapRunner
             SceneManager.MoveGameObjectToScene(map.gameObject, targetScene);
             map.Init();
         }
+        hints.Bind(map, spec);
         tutorialRoot.SetActive(false);
         Extension = null;
         CurrentAnchor = null;
+        releasedAnchor = null;
         spring.Reset();
         tunnelDone = map.relayDone;
         Complete = missing = airborne = false;
+        headSeated = true;
+        attachedArms = attachedLegs = 2;
         CurrentForm = LinkForm.Whole;
         savedNotice = controlUntil = 0f;
 
@@ -106,7 +115,9 @@ internal sealed class LinkPrefabMapRunner
             OnSpringConsumed();
         }
         Hit = map.firstSwitch.active;
-        bodies.Body(0).position = (map.flag ? map.flag : map.spawn).Pos + Vector2.up * LinkBody2D.LegHeight;
+        Vector2 startPos = (map.flag ? map.flag : map.spawn).Pos + Vector2.up * LinkBody2D.LegHeight;
+        bodies.Body(0).position = startPos;
+        primaryPos = secondaryPos = startPos;
         Physics2D.SyncTransforms();
     }
 
@@ -170,9 +181,21 @@ internal sealed class LinkPrefabMapRunner
             return true;
 
         CurrentForm = bodies.Form;
+        primaryPos = pos;
+        secondaryPos = bodies.IsSplit ? bodies.Body(1).position : pos;
         airborne = !bodies.IsGrounded(0);
-        missing = !tethers.HeadSeated || tethers.AttachedArms < 2 || tethers.AttachedLegs < 2;
-        if (CurrentAnchor != null && !CurrentAnchor.Attached) CurrentAnchor = null;
+        headSeated = tethers.HeadSeated;
+        attachedArms = tethers.AttachedArms;
+        attachedLegs = tethers.AttachedLegs;
+        missing = !headSeated || attachedArms < 2 || attachedLegs < 2;
+        if (CurrentAnchor != null && !CurrentAnchor.Attached)
+        {
+            if (CurrentAnchor.IsReleased && !CurrentAnchor.Traversed)
+                releasedAnchor = CurrentAnchor;
+            CurrentAnchor = null;
+        }
+        if (releasedAnchor != null && (!releasedAnchor.IsReleased || releasedAnchor.Traversed))
+            releasedAnchor = null;
 
         // Pass 1: sensors, switches, anchors, pressure plates, split pads.
         foreach (var p in map.items)
@@ -270,10 +293,31 @@ internal sealed class LinkPrefabMapRunner
         return standard;
     }
 
-    internal string Hint(LinkLevelSpec spec)
+    internal string Hint(LinkLevelSpec spec, bool split, LinkSpringBonus2D spring)
     {
         if (Complete) return spec.CompleteMessage;
         if (RespawnNotice) return "已存档";
+        if (LinkHintSettings.Enabled)
+        {
+            var state = new LinkMapHintState(
+                CurrentForm,
+                split,
+                airborne,
+                missing,
+                headSeated,
+                attachedArms,
+                attachedLegs,
+                tunnelDone,
+                Checkpoint,
+                GateOpen,
+                primaryPos,
+                secondaryPos,
+                spring,
+                CurrentAnchor,
+                releasedAnchor);
+            string guided = hints.Evaluate(in state);
+            if (!string.IsNullOrEmpty(guided)) return guided;
+        }
         if (Time.time < controlUntil) return controlText;
         return "";
     }

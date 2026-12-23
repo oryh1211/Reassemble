@@ -3,6 +3,7 @@ using UnityEngine;
 // Renders Title, Level Select, and Pause menus and provides hit-testing for menu buttons.
 internal sealed class LinkMenuRenderer
 {
+    internal const int PauseButtonCount = 4;
     private static readonly string[] TitleChars = { "五", "体", "投", "地" };
     private readonly LinkUIStyle style;
     private readonly LinkOnomatopoeia sfx;
@@ -24,14 +25,14 @@ internal sealed class LinkMenuRenderer
             if (i == LinkUI.BackSlot) return new Rect(468, 527, 344, 78);
             return new Rect(69 + i % 5 * 231, 194 + i / 5 * 138, 213, 104);
         }
-        if (page == LinkPage.Pause) return new Rect(414 + i * 18, 256 + i * 94, 436, 76);
+        if (page == LinkPage.Pause) return new Rect(410 + i * 14, 218 + i * 82, 444, 68);
         return new Rect(116 + i * 30, 383 + i * 112, 438, 88);
     }
 
     internal static int HitMenu(LinkPage page, Vector2 mouse)
     {
         var p = new Vector2(mouse.x - Screen.width * .5f, Screen.height * .5f - mouse.y) / LinkUIStyle.MenuScale + new Vector2(640, 360);
-        int limit = page == LinkPage.Select ? (LinkUI.Sheets > 1 ? LinkUI.NextPageSlot + 1 : LinkUI.BackSlot + 1) : page == LinkPage.Pause ? 3 : 2;
+        int limit = page == LinkPage.Select ? (LinkUI.Sheets > 1 ? LinkUI.NextPageSlot + 1 : LinkUI.BackSlot + 1) : page == LinkPage.Pause ? PauseButtonCount : 2;
         for (int i = 0; i < limit; i++)
             if ((page != LinkPage.Select || i >= LinkUI.BackSlot || i < LinkUI.Slots) && ButtonArea(page, i).Contains(p)) return i;
         return -1;
@@ -194,10 +195,10 @@ internal sealed class LinkMenuRenderer
         }
         else if (pause)
         {
-            Shape(new Rect(347, 94, 570, 136), LinkUIStyle.PaperWhite, -5, shard);
-            Word(new Rect(352, 99, 570, 136), LinkTextCatalog.PauseHeading, 68, LinkUIStyle.Red, -5);
-            Word(new Rect(347, 94, 570, 136), LinkTextCatalog.PauseHeading, 68, LinkUIStyle.Black, -5);
-            Word(new Rect(395, 544, 490, 46), level.NumberText + "   /   " + level.Title, 25, LinkUIStyle.PaperWhite);
+            Shape(new Rect(347, 68, 570, 126), LinkUIStyle.PaperWhite, -5, shard);
+            Word(new Rect(352, 73, 570, 126), LinkTextCatalog.PauseHeading, 64, LinkUIStyle.Red, -5);
+            Word(new Rect(347, 68, 570, 126), LinkTextCatalog.PauseHeading, 64, LinkUIStyle.Black, -5);
+            Word(new Rect(395, 558, 490, 44), level.NumberText + "   /   " + level.Title, 25, LinkUIStyle.PaperWhite);
         }
         else
         {
@@ -207,7 +208,7 @@ internal sealed class LinkMenuRenderer
                 Word(new Rect(840, 52, 338, 68), $"第 {LinkUI.Sheet + 1} / {LinkUI.Sheets} 页", 30, LinkUIStyle.PaperWhite);
         }
 
-        int menuLimit = page == LinkPage.Select ? (LinkUI.Sheets > 1 ? LinkUI.NextPageSlot + 1 : LinkUI.BackSlot + 1) : page == LinkPage.Pause ? 3 : 2;
+        int menuLimit = page == LinkPage.Select ? (LinkUI.Sheets > 1 ? LinkUI.NextPageSlot + 1 : LinkUI.BackSlot + 1) : page == LinkPage.Pause ? PauseButtonCount : 2;
         for (int i = 0; i < menuLimit; i++)
         {
             if (page == LinkPage.Select && i < LinkUI.BackSlot && i >= LinkUI.Slots) continue;
@@ -247,7 +248,7 @@ internal sealed class LinkMenuRenderer
             else
             {
                 string name = LinkTextCatalog.MenuButtonLabel(page, i);
-                Word(r, name, pause && i == 1 ? 33 : i >= LinkUI.BackSlot ? 30 : 38, fg, a);
+                Word(r, name, pause && (i == 1 || i == 2) ? 31 : pause ? 36 : i >= LinkUI.BackSlot ? 30 : 38, fg, a);
             }
         }
 
@@ -259,7 +260,7 @@ internal sealed class LinkMenuRenderer
         }
         else
         {
-            Word(new Rect(340, 604, 600, 42), LinkTextCatalog.PauseFooter, 21, LinkUIStyle.PaperWhite);
+            Word(new Rect(340, 616, 600, 42), LinkTextCatalog.PauseFooter, 21, LinkUIStyle.PaperWhite);
         }
 
         GUI.color = tint;

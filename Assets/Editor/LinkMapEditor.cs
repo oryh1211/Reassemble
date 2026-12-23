@@ -128,12 +128,18 @@ public class LinkMapInspector : Editor
 {
     public override void OnInspectorGUI()
     {
+        var map = (LinkCampaignMap)target;
         EditorGUILayout.HelpBox("拖入 Parts 预制体，用 W 移动、R 缩放。黄线表示信号或平台行程，青框表示镜头区。Ctrl+S 保存地图。",MessageType.Info);
         if(GUILayout.Button("打开关卡工坊")) LinkBuilder.ShowWindow();
         if(GUILayout.Button("试玩已保存的地图")) LinkMapEditor.Preview();
-        if(GUILayout.Button("检查当前地图")) LinkMapEditor.CheckMap((LinkCampaignMap)target);
+        if(GUILayout.Button("检查当前地图")) LinkMapEditor.CheckMap(map);
         if(GUILayout.Button("在 Project 中定位机关库")) LinkMapEditor.Library();
+        LinkMapStyleTool.DrawStyleSwitcherGUI(map);
+        int prevTheme = map.theme;
+        LinkStyleOverride prevOverride = map.styleOverride;
         DrawDefaultInspector();
+        if (map.theme != prevTheme || map.styleOverride != prevOverride)
+            LinkMapStyleTool.ApplyStyleToMap(map);
     }
 }
 

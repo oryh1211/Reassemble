@@ -21,6 +21,9 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     private LinkTutorialRunner tutorialRunner;
     private LinkStageMaterials stageMaterials;
     private LinkLevelSpec current;
+    private LinkStylePlate lastAppliedPlate;
+    private LinkCampaignMap lastAppliedMap;
+    private bool lastAppliedUsesPrefab;
 
     internal readonly LinkPrologueController Prologue = new LinkPrologueController();
     internal LinkLevelSpec Current => current ??= LinkLevelCatalog.Get(LinkLevelCatalog.FirstTutorialIndex);
@@ -39,6 +42,9 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal int ArtTheme => UsesPrefabMap && Map && Map.theme > 0
         ? LinkLevelCatalog.FirstCampaignIndex - 1 + Mathf.Clamp(Map.theme, 1, LinkLevelCatalog.CampaignCount)
         : Current.DefaultArtTheme;
+    internal LinkStylePlate StylePlate => UsesPrefabMap && Map
+        ? Map.ResolveStylePlate(ArtTheme)
+        : LinkStylePlate.ForTheme(ArtTheme);
 
     internal LinkMechanisms2D Mechanisms => TutorialRunner.Mechanisms;
     internal LinkMechanisms2D Extension => prefabRunner.Extension;
@@ -80,6 +86,25 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal void Advance() => SelectLevel(Current.NextIndex);
     internal bool IsFallen(LinkBody2D bodies) => !IsPrologue && !UsesPrefabMap && bodies.Fallen;
 
+    internal void SyncVisualTheme(LinkStylePlate plate, bool force = false)
+    {
+        plate ??= StylePlate;
+        LinkCampaignMap activeMap = UsesPrefabMap ? Map : null;
+        if (!force && lastAppliedPlate == plate && lastAppliedUsesPrefab == UsesPrefabMap && lastAppliedMap == activeMap)
+            return;
+        lastAppliedPlate = plate;
+        lastAppliedUsesPrefab = UsesPrefabMap;
+        lastAppliedMap = activeMap;
+        if (UsesPrefabMap)
+        {
+            if (activeMap) activeMap.ApplyThemeStyle(plate, stageMaterials);
+        }
+        else if (tutorialRunner != null)
+        {
+            tutorialRunner.ApplyThemeStyle(plate);
+        }
+    }
+
     internal float SkyApproach(float playerX, bool isSplit)
     {
         if (isSplit || !Current.WideCameraApproach) return 0f;
@@ -87,7 +112,13 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
         return GateOpen ? Mathf.Min((playerX - Edge + 5f) / 5f, (ExitX - playerX) / 5f) : 0f;
     }
 
-    internal void ResetLevel() => TutorialRunner.Reset(Current, spring);
+    internal void ResetLevel()
+    {
+        LinkStylePlate plate = StylePlate;
+        LinkStylePlate.SetCurrent(plate);
+        TutorialRunner.Reset(Current, spring);
+        SyncVisualTheme(plate, force: true);
+    }
 
     internal void ResetAttempt(LinkBody2D bodies, LinkTethers2D tethers, float headRopeLength, float limbRopeLength, bool fresh)
     {
@@ -95,9 +126,15 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
         if (UsesPrefabMap)
         {
             prefabRunner.Reset(Current, gameObject.scene, gameObject, bodies, spring, stageMaterials);
+            LinkStylePlate mapPlate = StylePlate;
+            LinkStylePlate.SetCurrent(mapPlate);
+            SyncVisualTheme(mapPlate, force: true);
             return;
         }
+        LinkStylePlate tutorialPlate = StylePlate;
+        LinkStylePlate.SetCurrent(tutorialPlate);
         TutorialRunner.Reset(Current, spring);
+        SyncVisualTheme(tutorialPlate, force: true);
         if (IsPrologue)
             Prologue.Reset(tethers, headRopeLength, limbRopeLength);
     }
@@ -133,7 +170,7 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     {
         if (IsPrologue) return Prologue.CurrentLine;
         return UsesPrefabMap
-            ? prefabRunner.Hint(Current)
+            ? prefabRunner.Hint(Current, split, spring)
             : TutorialRunner.Hint(Current, split, spring);
     }
 

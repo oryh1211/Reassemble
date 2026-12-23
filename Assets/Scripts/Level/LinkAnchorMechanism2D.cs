@@ -3,8 +3,8 @@ using UnityEngine;
 // Handles Circle (swing) and Triangle (pull) anchor interactions via LinkTethers2D's pin API.
 internal sealed class LinkAnchorMechanism2D
 {
-    private static readonly Color IdleColor = LinkPalette.Ready;
-    private static readonly Color ActiveColor = LinkPalette.Live;
+    private static Color IdleColor => (LinkStylePlate.Current ?? LinkStylePlate.Print).MechanismReady;
+    private static Color ActiveColor => (LinkStylePlate.Current ?? LinkStylePlate.Print).MechanismLive;
 
     internal LinkMechanismKind Kind { get; private set; }
     internal bool Activated { get; private set; }
@@ -29,6 +29,13 @@ internal sealed class LinkAnchorMechanism2D
         Activated = saved;
         Traversed = saved;
         released = swinging = pulling = waitForReturn = false;
+    }
+
+    internal void ApplyThemeStyle(LinkStylePlate plate)
+    {
+        if (!face) return;
+        plate ??= LinkStylePlate.Print;
+        face.color = (Attached || Traversed) ? plate.MechanismLive : plate.MechanismReady;
     }
 
     internal void Detach()
@@ -147,10 +154,19 @@ internal sealed class LinkAnchorMechanism2D
     {
         bool split = form != LinkForm.Whole;
         if (Traversed) return missing ? "人到了，还有谁在加班？按住右键收回，收头先按 1" : "往右进绿门，记得带上自己";
+        bool lowerHalf = form == LinkForm.Waist && LinkTethers2D.Owner(lastPinnedPart, form) == 1;
         if (Attached) return Kind == LinkMechanismKind.Swing
-            ? (swinging ? "过圆心到右侧，按 Space 脱钩，按住 D 飞！" : "挂稳了！按住 D，给自己荡个秋千")
+            ? (lowerHalf
+                ? (leftward
+                    ? (swinging ? "过圆心到左侧，按 Space 脱钩，下身按住 ← 飞！" : "挂稳了！按住 ←，让下身荡起来")
+                    : (swinging ? "过圆心到右侧，按 Space 脱钩，下身按住 → 飞！" : "挂稳了！按住 →，让下身荡起来"))
+                : (leftward
+                    ? (swinging ? "过圆心到左侧，按 Space 脱钩，按住 A 飞！" : "挂稳了！按住 A，给自己荡个秋千")
+                    : (swinging ? "过圆心到右侧，按 Space 脱钩，按住 D 飞！" : "挂稳了！按住 D，给自己荡个秋千")))
             : (pulling ? "本人配送中。按住右键，到三角形自动松手" : "这回手收你！按住右键拉向三角形，Space 取消");
-        if (released) return "按住 D 飞到对岸，落地再按住右键收回";
+        if (released) return lowerHalf
+            ? (leftward ? "下身按住 ← 飞到对岸，落地再按住右键收回" : "下身按住 → 飞到对岸，落地再按住右键收回")
+            : (leftward ? "按住 A 飞到对岸，落地再按住右键收回" : "按住 D 飞到对岸，落地再按住右键收回");
         if (split) return "先合体！我可不想只寄走半个自己";
         if (missing) return "抓空了？按住右键收回，收头先按 1。再瞄准上沿扔";
         return Kind == LinkMechanismKind.Swing

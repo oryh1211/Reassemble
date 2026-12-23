@@ -90,7 +90,7 @@ internal sealed class LinkStageMaterials
         Sky.SetFloat(TensionId, skyTension);
     }
 
-    private static void ApplyPlate(Material mat, LinkStylePlate plate)
+    internal static void ApplyPlate(Material mat, LinkStylePlate plate)
     {
         if (!mat || plate == null) return;
         mat.SetFloat(StyleId, plate.ShaderStyleId);

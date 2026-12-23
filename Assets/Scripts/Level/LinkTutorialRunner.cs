@@ -5,10 +5,7 @@ internal enum LinkSwitchShape { Square, Diamond }
 // Runs the built-in scene layout for the prologue floor and tutorial stages 1-8.
 internal sealed class LinkTutorialRunner
 {
-    private static readonly Color Ready = LinkPalette.Ready;
-    private static readonly Color Open = LinkPalette.Live;
-    private static readonly Color Purple = new Color32(136, 65, 203, 255);
-    private static readonly Color Blue = new Color32(25, 112, 215, 255);
+    private static LinkStylePlate ActivePlate => LinkStylePlate.Current ?? LinkStylePlate.Print;
 
     private readonly Transform root;
     private readonly GameObject gate;
@@ -19,12 +16,15 @@ internal sealed class LinkTutorialRunner
     private readonly LinkSwitchShape standardShape;
     private readonly LinkSwitchShape springShape;
     private readonly SpriteRenderer[] pads = new SpriteRenderer[2];
+    private readonly SpriteRenderer[] exitMarkers = new SpriteRenderer[3];
+    private readonly bool[] padSeated = new bool[2];
+    private readonly System.Collections.Generic.List<SpriteRenderer> springCoils = new System.Collections.Generic.List<SpriteRenderer>();
 
     private SpriteRenderer stripe;
     private Transform springIcon;
     private LinkForm currentForm;
     private int arms;
-    private bool paired, boosted, missing, pastEdge, airborne, tunnelDone;
+    private bool paired, boosted, missing, pastEdge, airborne, tunnelDone, springCharging, springReady;
 
     internal readonly LinkMechanisms2D Mechanisms = new LinkMechanisms2D();
     internal bool Hit { get; private set; }
@@ -71,7 +71,28 @@ internal sealed class LinkTutorialRunner
 
     internal void MarkSpringReadyVisual()
     {
-        if (switchArt) switchArt.color = Open;
+        springCharging = false;
+        springReady = true;
+        if (switchArt) switchArt.color = ActivePlate.MechanismLive;
+    }
+
+    internal void ApplyThemeStyle(LinkStylePlate plate)
+    {
+        plate ??= LinkStylePlate.Print;
+        if (switchArt)
+        {
+            switchArt.color = !Hit
+                ? plate.MechanismReady
+                : (springCharging && !springReady ? plate.MechanismCharging : plate.MechanismLive);
+        }
+        for (int i = 0; i < springCoils.Count; i++)
+            if (springCoils[i]) springCoils[i].color = plate.MechanismInk;
+        if (stripe) stripe.color = plate.MechanismReady;
+        for (int i = 0; i < exitMarkers.Length; i++)
+            if (exitMarkers[i]) exitMarkers[i].color = plate.MechanismLive;
+        for (int i = 0; i < pads.Length; i++)
+            if (pads[i]) pads[i].color = padSeated[i] ? plate.MechanismLive : (i == 0 ? plate.SplitPadA : plate.SplitPadB);
+        Mechanisms.ApplyThemeStyle(plate);
     }
 
     internal void Reset(LinkLevelSpec spec, LinkSpringBonus2D spring)
@@ -82,6 +103,12 @@ internal sealed class LinkTutorialRunner
             stripe = Mark("Takeoff");
             pads[0] = Mark("Pad WASD");
             pads[1] = Mark("Pad arrows");
+            string[] sides = { "Left", "Right", "Top" };
+            for (int i = 0; i < sides.Length; i++)
+            {
+                Transform marker = root.Find("Exit Marker " + sides[i]);
+                exitMarkers[i] = marker ? marker.GetComponent<SpriteRenderer>() : null;
+            }
         }
 
         LinkTutorialSpec tut = spec.Tutorial;
@@ -91,7 +118,8 @@ internal sealed class LinkTutorialRunner
         stripe.gameObject.SetActive(!spec.IsPrologue);
         spring.Reset();
         tunnelDone = pastEdge = false;
-        Complete = Hit = paired = boosted = missing = false;
+        Complete = Hit = paired = boosted = missing = springCharging = springReady = false;
+        padSeated[0] = padSeated[1] = false;
         currentForm = LinkForm.Whole;
         gate.SetActive(!spec.IsPrologue);
 
@@ -108,16 +136,12 @@ internal sealed class LinkTutorialRunner
         Place(tunnel, 5.9f, 1.55f, 2.8f, 0.76f);
         Place(switchZone.transform, target.x, target.y, 1.05f, 1.05f);
         ConfigureSwitch(tut != null ? tut.SwitchMode : LinkSwitchMode.Standard);
-        switchArt.color = Ready;
         Place(hazardZone.transform, edge + gap / 2f, -1.22f, gap, 2f);
         Place(finishZone.transform, exitX, 1.1f, 2.6f, 2.2f);
         Place(root.Find("Exit Marker Left"), exitX - 1.3f, 1.1f, 0.1f, 2.2f);
         Place(root.Find("Exit Marker Right"), exitX + 1.3f, 1.1f, 0.1f, 2.2f);
         Place(root.Find("Exit Marker Top"), exitX, 2.2f, 2.7f, 0.1f);
-        foreach (string side in new[] { "Left", "Right", "Top" })
-            root.Find("Exit Marker " + side).GetComponent<SpriteRenderer>().color = Open;
         Place(stripe.transform, edge - 0.48f, 0.04f, 0.88f, 0.09f);
-        stripe.color = Ready;
 
         bool showPads = tut != null && tut.HasPads;
         for (int i = 0; i < 2; i++)
@@ -125,8 +149,8 @@ internal sealed class LinkTutorialRunner
             pads[i].gameObject.SetActive(showPads);
             if (showPads)
                 Place(pads[i].transform, PadX(spec, i), 0.055f, 1.5f, 0.11f);
-            pads[i].color = i == 0 ? Purple : Blue;
         }
+        ApplyThemeStyle(ActivePlate);
 
         Physics2D.SyncTransforms();
     }
@@ -161,7 +185,9 @@ internal sealed class LinkTutorialRunner
             {
                 Hit = true;
                 if (switchMode == LinkSwitchMode.Spring) spring.Activate();
-                switchArt.color = spring.Active ? new Color32(206, 39, 121, 255) : Open;
+                springCharging = spring.Active;
+                LinkStylePlate plate = ActivePlate;
+                switchArt.color = springCharging ? plate.MechanismCharging : plate.MechanismLive;
             }
         }
 
@@ -172,11 +198,13 @@ internal sealed class LinkTutorialRunner
             if (tut != null && tut.HasPads)
             {
                 LinkForm required = Required(spec);
+                LinkStylePlate plate = ActivePlate;
                 for (int i = 0; i < 2; i++)
                 {
                     bool seated = bodies.Form == required && bodies.IsGrounded(i) &&
                         Mathf.Abs(bodies.Body(i).position.x + bodies.LateralOffset(i) - PadX(spec, i)) <= .75f;
-                    pads[i].color = seated ? Open : (i == 0 ? Purple : Blue);
+                    padSeated[i] = seated;
+                    pads[i].color = seated ? plate.MechanismLive : (i == 0 ? plate.SplitPadA : plate.SplitPadB);
                     both &= seated;
                 }
             }
@@ -279,11 +307,12 @@ internal sealed class LinkTutorialRunner
                 var line = Mark("Coil");
                 line.transform.SetParent(springIcon, false);
                 line.sortingOrder = switchArt.sortingOrder + 1;
-                line.color = new Color32(31, 29, 49, 255);
+                line.color = ActivePlate.MechanismInk;
                 Vector2 d = to - from;
                 line.transform.localPosition = (from + to) * 0.5f;
                 line.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
                 line.transform.localScale = new Vector3(d.magnitude + 0.045f, 0.052f, 1f);
+                springCoils.Add(line);
             }
             for (int i = 1; i < points.Length; i++) Stroke(points[i - 1], points[i]);
             Stroke(new Vector2(-.12f, .29f), new Vector2(.12f, .29f));

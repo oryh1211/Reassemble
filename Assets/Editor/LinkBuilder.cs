@@ -175,6 +175,7 @@ public sealed class LinkBuilder : EditorWindow
         }
         if(kit==5)m.rollHead=true;
         if(kit==0 || kit==4)m.focusHalves=true;
+        LinkMapStyleTool.ApplyStyleToItem(m, go);
         Undo.CollapseUndoOperations(group);
         Selection.activeGameObject=go;
         return go;
@@ -189,6 +190,7 @@ public sealed class LinkBuilder : EditorWindow
             Field("sortKey","排序值（小号在前）");
             if(m.displayName?.Length>4)EditorGUILayout.HelpBox("建议四字以内，避免文字溢出。",MessageType.Warning);
         }
+        int prevTheme=m.theme;
         var theme=so.FindProperty("theme");
         theme.intValue=EditorGUILayout.Popup("城市背景",theme.intValue,themes);
         var penalty=so.FindProperty("restriction");
@@ -197,6 +199,8 @@ public sealed class LinkBuilder : EditorWindow
         Field("overviewZoom","Tab 览图缩放");
         Field("fallY","坠落复活线 Y");Field("spawn","出生点");Field("exit","出口");
         so.ApplyModifiedProperties();
+        if(m.theme!=prevTheme)LinkMapStyleTool.ApplyStyleToMap(m);
+        LinkMapStyleTool.DrawStyleSwitcherGUI(m);
         if(m.spawn)
         {
             EditorGUI.BeginChangeCheck();

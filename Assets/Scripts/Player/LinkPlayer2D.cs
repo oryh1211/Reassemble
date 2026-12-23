@@ -58,25 +58,30 @@ public sealed class LinkPlayer2D : MonoBehaviour
     private LinkPart? queuedPart;
     private Vector2 queuedTarget;
 
-    internal const float SignalHintDelaySeconds = 120f;
+    internal const float SignalHintDelaySeconds = 90f;
     private float levelAttemptSeconds;
-    private bool mapSignalsEnabled;
+    private int lastHintCheckpoint;
     private bool prevHit;
     private bool prevGateOpen;
     private ulong prevActiveMapSwitchMask;
     private float tension;
     private float completeAge;
     private bool InMapAttempt => demoLevel && demoLevel.UsesPrefabMap && !demoLevel.Complete;
-    private float SignalButtonFade => InMapAttempt && levelAttemptSeconds > SignalHintDelaySeconds
-        ? Mathf.Clamp01((levelAttemptSeconds - SignalHintDelaySeconds) / 2.5f)
-        : 0f;
+    private bool MapHintsEnabled => LinkHintSettings.Enabled;
+    private float SignalButtonFade => !InMapAttempt
+        ? 0f
+        : MapHintsEnabled
+            ? 1f
+            : levelAttemptSeconds > SignalHintDelaySeconds
+                ? Mathf.Clamp01((levelAttemptSeconds - SignalHintDelaySeconds) / 2.5f)
+                : 0f;
     private bool SignalButtonVisible => SignalButtonFade > 0f;
     private bool OverSignalButton => SignalButtonVisible && ui.HitSignalButton(input.Pointer);
 
     private bool TryClickSignalButton()
     {
         if (!OverSignalButton) return false;
-        mapSignalsEnabled = !mapSignalsEnabled;
+        LinkHintSettings.Toggle();
         return true;
     }
 
@@ -91,7 +96,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
     internal LinkBody2D Bodies => bodies;
     internal LinkTethers2D Tethers => tethers;
     internal float LevelAttemptSeconds { get => levelAttemptSeconds; set => levelAttemptSeconds = value; }
-    internal bool MapSignalsEnabled { get => mapSignalsEnabled; set => mapSignalsEnabled = value; }
+    internal bool MapSignalsEnabled { get => LinkHintSettings.Enabled; set => LinkHintSettings.Enabled = value; }
     internal bool IsSignalButtonVisible => SignalButtonVisible;
     internal bool TryClickSignalButtonForTest() => TryClickSignalButton();
     internal float CurrentTension => tension;
@@ -248,14 +253,23 @@ public sealed class LinkPlayer2D : MonoBehaviour
 
     private LinkStyleKind AudioStyle =>
         demoLevel && (flow.Page == LinkPage.Play || flow.Page == LinkPage.Pause)
-            ? LinkStylePlate.ForTheme(demoLevel.ArtTheme).Kind
+            ? demoLevel.StylePlate.Kind
             : LinkStyleKind.Print;
 
     private void Update()
     {
         sound?.UpdateMusic(AudioStyle, musicVolume);
         if (demoLevel && flow.ReadMenus(inputSource.ReadMenu())) return;
-        if (flow.IsPlaying && InMapAttempt) levelAttemptSeconds += Time.deltaTime;
+        if (flow.IsPlaying && InMapAttempt)
+        {
+            if (demoLevel.Checkpoint > lastHintCheckpoint)
+            {
+                lastHintCheckpoint = demoLevel.Checkpoint;
+                levelAttemptSeconds = 0f;
+            }
+            if (!MapHintsEnabled)
+                levelAttemptSeconds += Time.deltaTime;
+        }
         input = inputSource.ReadPlay();
         jumpA |= input.Wasd.Jump;
         jumpB |= input.Arrows.Jump;
@@ -449,8 +463,11 @@ public sealed class LinkPlayer2D : MonoBehaviour
         completeAge = 0f;
         comic?.SetTension(0f, LinkPrintPass.Quality);
         LinkPrintPass.SetTension(0f);
-        levelAttemptSeconds = 0f;
-        mapSignalsEnabled = false;
+        if (fresh)
+        {
+            levelAttemptSeconds = 0f;
+            lastHintCheckpoint = 0;
+        }
         ui.ClearQuip();
         ui.ClearOnomatopoeia();
         tethers.Reset();
@@ -571,7 +588,9 @@ public sealed class LinkPlayer2D : MonoBehaviour
         float targetTension = ComputeTension();
         float tensionRate = targetTension > tension ? 4.5f : 3.0f;
         tension = deltaTime > 0f ? Mathf.MoveTowards(tension, targetTension, deltaTime * tensionRate) : targetTension;
-        comic?.Sync(demoLevel.ArtTheme, cameraRig.Sky);
+        LinkStylePlate plate = demoLevel ? demoLevel.StylePlate : LinkStylePlate.Print;
+        comic?.Sync(demoLevel ? demoLevel.ArtTheme : 1, cameraRig.Sky, plate);
+        demoLevel?.SyncVisualTheme(plate);
         comic?.SetTension(tension, LinkPrintPass.Quality);
         LinkPrintPass.SetTension(tension);
         completeAge = (demoLevel && !demoLevel.IsPrologue && demoLevel.Complete) ? completeAge + deltaTime : 0f;
@@ -624,14 +643,14 @@ public sealed class LinkPlayer2D : MonoBehaviour
             ui.DrawMenu(flow.Page, flow.Cursor, demoLevel);
             return;
         }
-        ui.DrawSignals(demoLevel, cameraRig, bodies, mapSignalsEnabled);
+        ui.DrawSignals(demoLevel, cameraRig, bodies, MapHintsEnabled);
         cameraRig.DrawDivider(ui.Style);
         ui.DrawOnomatopoeia(cameraRig, bodies);
         if (demoLevel && !demoLevel.IsPrologue && demoLevel.Complete)
             ui.DrawClearSpread(demoLevel, completeAge);
         else
             ui.DrawHud(selected, tethers.IsOut(selected), bodies.IsSplit && cameraRig.SupportsSplitView, demoLevel, JoinedCount,
-                SignalButtonFade, mapSignalsEnabled, OverSignalButton);
+                SignalButtonFade, MapHintsEnabled, OverSignalButton);
     }
 
     private void OnDestroy()

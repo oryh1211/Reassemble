@@ -258,6 +258,7 @@ internal static class LinkGateController
 internal sealed class LinkDeployableFloorController
 {
     private GameObject outline;
+    private readonly System.Collections.Generic.List<SpriteRenderer> dashes = new System.Collections.Generic.List<SpriteRenderer>();
 
     public void Update(LinkMapItem item)
     {
@@ -267,6 +268,8 @@ internal sealed class LinkDeployableFloorController
         {
             outline = new GameObject("Retracted landing");
             outline.transform.SetParent(item.transform, false);
+            dashes.Clear();
+            Color dashColor = LinkPalette.WithAlpha((LinkStylePlate.Current ?? LinkStylePlate.Print).MechanismInk, 0.58f);
             float w = item.transform.lossyScale.x;
             float h = item.transform.lossyScale.y;
             void Stroke(float x, float y, float width, float height)
@@ -278,7 +281,8 @@ internal sealed class LinkDeployableFloorController
                 var r = go.AddComponent<SpriteRenderer>();
                 r.sprite = item.face.sprite;
                 r.sortingOrder = 1;
-                r.color = new Color32(76, 44, 65, 158);
+                r.color = dashColor;
+                dashes.Add(r);
             }
             int count = Mathf.CeilToInt(w / .57f);
             for (int j = 0; j < count; j++)
@@ -289,5 +293,13 @@ internal sealed class LinkDeployableFloorController
         if (item.zone.enabled != open) item.zone.enabled = open;
         item.face.enabled = open;
         if (outline.activeSelf == open) outline.SetActive(!open);
+    }
+
+    public void ApplyThemeStyle(LinkStylePlate plate)
+    {
+        if (dashes.Count == 0) return;
+        Color dashColor = LinkPalette.WithAlpha((plate ?? LinkStylePlate.Print).MechanismInk, 0.58f);
+        for (int i = 0; i < dashes.Count; i++)
+            if (dashes[i]) dashes[i].color = dashColor;
     }
 }

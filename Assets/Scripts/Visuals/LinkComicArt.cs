@@ -62,9 +62,9 @@ internal sealed class LinkComicArt
         contours.Add(tutorialContour);
     }
 
-    internal void Sync(int artTheme, Color color)
+    internal void Sync(int artTheme, Color color, LinkStylePlate plate = null)
     {
-        LinkStylePlate plate = LinkStylePlate.ForTheme(artTheme);
+        plate ??= LinkStylePlate.ForTheme(artTheme);
         LinkStylePlate.SetCurrent(plate);
         if (!Materials.Supported) return;
         Materials.Sync(artTheme, color, plate);

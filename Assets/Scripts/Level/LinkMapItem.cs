@@ -45,6 +45,7 @@ public sealed class LinkMapItem : MonoBehaviour
     private LinkMovingPlatformController platformController;
     private LinkPressurePlateController plateController;
     private LinkDeployableFloorController deployController;
+    private SpriteRenderer[] childRenderers;
 
     internal Vector2 Pos => transform.position;
     internal float Left => zone.bounds.min.x;
@@ -87,10 +88,11 @@ public sealed class LinkMapItem : MonoBehaviour
     internal void UpdateCountdown()
     {
         if (!active || holdSeconds <= 0f || holdRemaining <= 0f || !face || !face.enabled) return;
+        LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
         float ratio = Mathf.Clamp01(holdRemaining / holdSeconds);
         face.color = ratio < .35f
-            ? Color.Lerp(LinkPalette.Live, LinkPalette.Ready, Mathf.PingPong(Time.time * 8f, 1f))
-            : Color.Lerp(LinkPalette.Ready, LinkPalette.Live, .45f + .55f * ratio);
+            ? Color.Lerp(plate.MechanismLive, plate.MechanismCharging, Mathf.PingPong(Time.time * 8f, 1f))
+            : Color.Lerp(plate.MechanismReady, plate.MechanismLive, .45f + .55f * ratio);
     }
 
     internal bool Accept(LinkPart part) => kind switch
@@ -106,8 +108,13 @@ public sealed class LinkMapItem : MonoBehaviour
         zone = GetComponent<Collider2D>();
         face = GetComponent<SpriteRenderer>();
         home = Pos;
-        if (kind == LinkPiece.Checkpoint) face = transform.Find("Flag").GetComponent<SpriteRenderer>();
+        if (kind == LinkPiece.Checkpoint)
+        {
+            Transform flag = transform.Find("Flag");
+            if (flag) face = flag.GetComponent<SpriteRenderer>();
+        }
         if (face) tint = face.color;
+        childRenderers = GetComponentsInChildren<SpriteRenderer>(true);
 
         if (kind == LinkPiece.MovingPlatform)
         {
@@ -124,7 +131,64 @@ public sealed class LinkMapItem : MonoBehaviour
     internal void Signal(bool value)
     {
         active = value;
-        if (face) face.color = value ? LinkPalette.Live : tint;
+        if (!face) return;
+        if (kind == LinkPiece.Floor || kind == LinkPiece.MovingPlatform || kind == LinkPiece.Gate ||
+            kind == LinkPiece.Hazard || kind == LinkPiece.Exit || kind == LinkPiece.SpawnPoint || kind == LinkPiece.CameraZone)
+            return;
+        LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
+        face.color = value ? plate.MechanismLive : tint;
+    }
+
+    internal void ApplyThemeStyle(LinkStylePlate plate)
+    {
+        plate ??= LinkStylePlate.Print;
+        SpriteRenderer rootRenderer = GetComponent<SpriteRenderer>();
+        SpriteRenderer primary = kind == LinkPiece.Checkpoint
+            ? (face ? face : transform.Find("Flag")?.GetComponent<SpriteRenderer>())
+            : (face ? face : rootRenderer);
+
+        switch (kind)
+        {
+            case LinkPiece.Square:
+            case LinkPiece.Diamond:
+            case LinkPiece.Hexagon:
+            case LinkPiece.Circle:
+            case LinkPiece.Triangle:
+            case LinkPiece.PressurePlate:
+            case LinkPiece.Checkpoint:
+                tint = plate.MechanismReady;
+                if (primary) primary.color = active ? plate.MechanismLive : tint;
+                break;
+            case LinkPiece.SplitPad:
+                tint = owner == 0 ? plate.SplitPadA : plate.SplitPadB;
+                if (primary) primary.color = active ? plate.MechanismLive : tint;
+                break;
+            case LinkPiece.Takeoff:
+                tint = plate.MechanismReady;
+                if (primary) primary.color = tint;
+                break;
+        }
+
+        SpriteRenderer[] renderers = childRenderers ?? GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            SpriteRenderer sr = renderers[i];
+            if (!sr || sr == rootRenderer || sr == primary) continue;
+            string childName = sr.gameObject.name;
+            if (kind == LinkPiece.Exit && childName == "Frame")
+                sr.color = plate.MechanismLive;
+            else if (kind == LinkPiece.MovingPlatform && childName == "Lift strip")
+                sr.color = plate.MechanismReady;
+            else if (childName == "Ink outline" || childName == "Spring" ||
+                     childName == "Socket" || childName == "Contact" ||
+                     childName == "Mast" || childName == "Cross")
+                sr.color = plate.MechanismInk;
+        }
+
+        if (kind == LinkPiece.Floor)
+            deployController?.ApplyThemeStyle(plate);
+        if (device != null)
+            device.ApplyThemeStyle(plate);
     }
 
     internal void Release() => plateController?.Release();

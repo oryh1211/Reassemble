@@ -10,6 +10,7 @@ internal sealed class LinkMechanisms2D
     internal bool Extended => Kind == LinkMechanismKind.Extender && extender.Activated;
     internal bool Activated => Kind == LinkMechanismKind.Extender ? extender.Activated : anchor.Activated;
     internal bool Attached => Kind != LinkMechanismKind.Extender && anchor.Attached;
+    internal bool IsReleased => Kind != LinkMechanismKind.Extender && anchor.IsReleased;
     internal bool LandingReady => Kind != LinkMechanismKind.Extender && anchor.LandingReady;
     internal bool Traversed => Kind != LinkMechanismKind.Extender && anchor.Traversed;
 
@@ -62,8 +63,18 @@ internal sealed class LinkMechanisms2D
         anchor.Reset(kind, face);
         marker.transform.localPosition = Target;
         if (!sprite || sprite.name != "Mechanism " + kind) DrawSymbol();
-        face.color = LinkPalette.Ready;
+        face.color = (LinkStylePlate.Current ?? LinkStylePlate.Print).MechanismReady;
         marker.SetActive(true);
+    }
+
+    internal void ApplyThemeStyle(LinkStylePlate plate)
+    {
+        if (!face || Kind == LinkMechanismKind.None) return;
+        plate ??= LinkStylePlate.Print;
+        if (Kind == LinkMechanismKind.Extender)
+            face.color = extender.Activated ? plate.MechanismLive : plate.MechanismReady;
+        else
+            anchor.ApplyThemeStyle(plate);
     }
 
     internal void Bind(LinkMapItem p)
