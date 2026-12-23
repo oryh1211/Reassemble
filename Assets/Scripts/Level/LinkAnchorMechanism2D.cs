@@ -61,14 +61,15 @@ internal sealed class LinkAnchorMechanism2D
         }
         if (released)
         {
-            if (bodies.IsGrounded(0) && (piece && piece.to
-                ? bodies.Collider(0).bounds.min.y >= piece.to.Top - .16f && bodies.Body(0).position.x >= piece.to.Left - .1f && bodies.Body(0).position.x <= piece.to.Right + .1f
-                : bodies.Body(0).position.x >= edge + gap - .1f))
+            int owner = LinkTethers2D.Owner(lastPinnedPart, bodies.Form);
+            if (bodies.IsGrounded(owner) && (piece && piece.to
+                ? bodies.Collider(owner).bounds.min.y >= piece.to.Top - .16f && bodies.Body(owner).position.x >= piece.to.Left - .1f && bodies.Body(owner).position.x <= piece.to.Right + .1f
+                : bodies.Body(owner).position.x >= edge + gap - .1f))
             {
                 Traversed = true;
                 if (face) face.color = ActiveColor;
             }
-            else if (bodies.IsGrounded(0) && (piece || bodies.Body(0).position.x < edge))
+            else if (bodies.IsGrounded(owner) && (piece || bodies.Body(owner).position.x < edge))
                 Cancel();
             return;
         }
@@ -136,6 +137,7 @@ internal sealed class LinkAnchorMechanism2D
             {
                 released = true;
                 Detach();
+                if (piece && piece.passOnRelease) Traversed = true;
                 body.linearVelocity = Vector2.ClampMagnitude(body.linearVelocity, 4.5f);
             }
         }

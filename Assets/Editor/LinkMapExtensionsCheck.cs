@@ -82,7 +82,7 @@ internal static class LinkMapExtensionsCheck
         var go = Child(map.transform, kind.ToString());
         go.transform.position = pos;
         Collider2D zone;
-        if (kind == LinkPiece.Circle)
+        if (kind == LinkPiece.Circle || kind == LinkPiece.Triangle)
         {
             var polygon = go.AddComponent<PolygonCollider2D>();
             polygon.points = new[] { Vector2.left, Vector2.up, Vector2.right, Vector2.down };
@@ -205,10 +205,10 @@ internal static class LinkMapExtensionsCheck
         }
     }
 
-    private static void LaunchAt(LinkTethers2D ropes, LinkMapItem item)
+    private static void LaunchAt(LinkTethers2D ropes, LinkMapItem item, LinkPart part = Arm)
     {
-        Require(ropes.Throw(Arm, Vector2.right, 1f, 10f), "Throw at " + item.kind);
-        var arm = ropes.Projectile(Arm);
+        Require(ropes.Throw(part, Vector2.right, 1f, 10f), "Throw at " + item.kind);
+        var arm = ropes.Projectile(part);
         arm.transform.position = item.Pos;
         arm.position = item.Pos;
         Physics2D.SyncTransforms();
@@ -424,5 +424,52 @@ internal static class LinkMapExtensionsCheck
         Detect();
         Require(device.Attached && device.Traversed && gate.Powered, "Reusable anchor lost its signal or failed to reattach");
         device.Unbind();
+        ropes.Reset();
+
+        var relay = Item(map, LinkPiece.Triangle, bodies.Body(0).position + Vector2.right * .7f);
+        relay.passOnRelease = true;
+        gate.inputs = new[] { relay };
+        device.Bind(relay);
+        LaunchAt(ropes, relay);
+        device.Detect(bodies, ropes);
+        Require(device.Attached && !device.Traversed, "Triangle did not attach before handoff");
+        device.Drive(bodies, default, true);
+        relay.active = device.Traversed;
+        Require(!device.Attached && gate.Powered && !bodies.IsGrounded(0), "Airborne triangle handoff");
+        device.Unbind();
+        ropes.Reset();
+
+        // IsGrounded queries the default physics scene, even when the fixture uses a preview scene.
+        const int layer = 30;
+        var floor = new GameObject("Temporary leg landing") { layer = layer, hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            Vector2 start = new Vector2(512f, 512f);
+            floor.transform.position = start + new Vector2(4f, -.5f);
+            floor.AddComponent<BoxCollider2D>().size = new Vector2(2f, 1f);
+            var split = new LinkBody2D(map.transform, start, 1 << layer, null);
+            var legs = new LinkTethers2D(split, map.transform, null);
+            Require(split.TryToggle(LinkForm.Waist, true, 1f, 3f), "Waist split");
+            var swing = Item(map, LinkPiece.Circle, start + new Vector2(1f, 4f));
+            swing.to = Item(map, LinkPiece.Floor, start + new Vector2(4f, -.5f));
+            device.Bind(swing);
+            LaunchAt(legs, swing, LinkPart.LeftLeg);
+            device.Detect(split, legs);
+            Require(device.Attached, "Left leg did not attach");
+            device.Drive(split, default, false);
+            device.Drive(split, default, true);
+            Require(!device.Attached && !device.Traversed, "Leg must land before traversal");
+            var lower = split.Body(1);
+            lower.transform.position = lower.position = start + new Vector2(4f, LinkBody2D.LegHeight + .01f);
+            Physics2D.SyncTransforms();
+            Require(!split.IsGrounded(0) && split.IsGrounded(1), "Only lower body should be grounded");
+            device.Detect(split, legs);
+            Require(device.Traversed, "Lower body landing did not complete leg swing");
+            device.Unbind();
+        }
+        finally
+        {
+            Object.DestroyImmediate(floor);
+        }
     }
 }
