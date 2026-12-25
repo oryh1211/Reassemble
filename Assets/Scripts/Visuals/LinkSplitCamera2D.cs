@@ -453,6 +453,7 @@ internal sealed class LinkSplitCamera2D
     {
         if (primary == null)
         {
+            Shader.SetGlobalVector(SkyViewportId, FullViewport);
             if (subscribedPreCull)
             {
                 Camera.onPreCull -= OnCameraPreCull;

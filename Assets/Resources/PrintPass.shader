@@ -8,7 +8,8 @@ Shader "Wuti/PrintPass"
         _Accent ("Accent", Vector) = (.878, .169, .212, 1)
         _ViewportRect ("Viewport Rect", Vector) = (0, 0, 1, 1)
         _ScreenSize ("Screen Size", Vector) = (1280, 720, 0.00078125, 0.00138889)
-        _Params ("Grain, Boil, ChromaPx, Vignette", Vector) = (0.065, 1, 4.5, 0.14)
+        _Params ("Grain, Boil, ChromaPx, Vignette", Vector) = (0.042, 1, 1.15, 0.10)
+        _Style ("Style", Float) = 0
         _Impact ("Impact", Float) = 0
         _ImpactCenter ("Impact Center UV", Vector) = (0.5, 0.5, 0, 0)
         _Tension ("Tension", Float) = 0
@@ -31,6 +32,7 @@ Shader "Wuti/PrintPass"
             sampler2D _MainTex;
             float4 _MainTex_TexelSize, _Ink, _Paper, _Accent;
             float4 _ViewportRect, _ScreenSize, _Params, _ImpactCenter;
+            float _Style;
             float _Impact, _Tension, _Tear, _TearFrame, _SafeMode, _PrintTime;
 
             struct v2f
@@ -119,7 +121,9 @@ Shader "Wuti/PrintPass"
                 float tensionDrive = saturate((_Tension - 0.35) / 0.65);
 
                 float edgeMask = smoothstep(0.70 - 0.14 * tensionDrive, 1.0, edgeDist);
-                float chromaPx = _Params.z + tensionDrive * 6.5;
+                float styleChromaMul = (_Style > 2.5 && _Style < 3.5) ? 1.0
+                    : (_Style > 0.5 && _Style < 1.5) ? 0.65 : 0.35;
+                float chromaPx = _Params.z * styleChromaMul + tensionDrive * 3.8;
                 if (_SafeMode < 0.5 && ((chromaPx > 0.01 && edgeMask > 0.0001) || tearChroma > 0.001))
                 {
                     float2 dir = length(centered) > 0.0001 ? normalize(centered) : float2(1.0, 0.0);

@@ -115,6 +115,7 @@ internal sealed class LinkPrintPass : MonoBehaviour
     private static readonly int Ink = Shader.PropertyToID("_Ink");
     private static readonly int Paper = Shader.PropertyToID("_Paper");
     private static readonly int Accent = Shader.PropertyToID("_Accent");
+    private static readonly int Style = Shader.PropertyToID("_Style");
     private static readonly int ViewportRect = Shader.PropertyToID("_ViewportRect");
     private static readonly int ScreenSize = Shader.PropertyToID("_ScreenSize");
     private static readonly int Parameters = Shader.PropertyToID("_Params");
@@ -167,6 +168,7 @@ internal sealed class LinkPrintPass : MonoBehaviour
             material.SetVector(Ink, LinkPalette.ShaderGamma(plate.Ink));
             material.SetVector(Paper, LinkPalette.ShaderGamma(plate.Paper));
             material.SetVector(Accent, LinkPalette.ShaderGamma(plate.Accent));
+            material.SetFloat(Style, plate.ShaderStyleId);
         }
 
         Rect rect = cam.rect;
@@ -175,7 +177,7 @@ internal sealed class LinkPrintPass : MonoBehaviour
         SampleTear(out float tearWeight, out float tearFrame);
         material.SetVector(ViewportRect, new Vector4(rect.x, rect.y, rect.width, rect.height));
         material.SetVector(ScreenSize, new Vector4(w, h, 1f / Mathf.Max(1, w), 1f / Mathf.Max(1, h)));
-        material.SetVector(Parameters, safe ? new Vector4(0.035f, 0f, 0f, 0.06f) : new Vector4(0.065f, 1f, 4.5f, 0.14f));
+        material.SetVector(Parameters, safe ? new Vector4(0.035f, 0f, 0f, 0.06f) : new Vector4(0.042f, 1f, 1.15f, 0.10f));
         material.SetFloat(SafeMode, safe ? 1f : 0f);
         material.SetFloat(PrintTime, Time.time);
         material.SetFloat(Impact, CurrentImpactWeight());
