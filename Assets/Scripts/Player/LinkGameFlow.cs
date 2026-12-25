@@ -81,19 +81,23 @@ internal sealed class LinkGameFlow
             if (Cursor == 0) ChangePage(LinkPage.Play);
             else if (Cursor == 1) LinkHintSettings.Toggle();
             else if (Cursor == 2) LinkPrintPass.CycleQuality();
-            else
-            {
-                onExitToTitle?.Invoke();
-                ChangePage(LinkPage.Title);
-            }
+            else ExitToTitle();
         }
+    }
+
+    public void ExitToTitle()
+    {
+        onExitToTitle?.Invoke();
+        ChangePage(LinkPage.Title);
     }
 
     public bool ReadMenus(LinkMenuInputFrame menu)
     {
+        if (Page == LinkPage.Play && onPlayMenuInput != null && onPlayMenuInput(menu))
+            return true;
         if (menu.Escape) { EscapeMenu(); return true; }
         if (Page == LinkPage.Play)
-            return onPlayMenuInput != null && onPlayMenuInput(menu);
+            return false;
 
         bool grid = Page == LinkPage.Select;
         int count = grid ? LinkUI.Slots + 1 : Page == LinkPage.Pause ? LinkMenuRenderer.PauseButtonCount : 2;

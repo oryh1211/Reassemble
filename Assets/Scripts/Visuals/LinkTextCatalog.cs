@@ -5,7 +5,7 @@ internal static class LinkTextCatalog
 {
     internal const string ClearPromptContinue = "按任意键或点击  继续";
     internal const string ClearPromptNext = "按任意键或点击  进入下一关";
-    internal const string ClearPromptRestart = "按 R 重新开始     /     Esc 暂停";
+    internal const string ClearPromptRestart = "按 R 重新开始     /     Esc 返回主页";
 
     internal static readonly string[] PartNames = { "头", "左手", "右手", "左腿", "右腿" };
 

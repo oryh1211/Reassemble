@@ -244,11 +244,21 @@ public sealed class LinkPlayer2D : MonoBehaviour
     private bool HandlePlayMenuInput(LinkMenuInputFrame menu)
     {
         if (!demoLevel) return false;
-        if (demoLevel.IsPrologue) return HandlePrologueMenuInput(menu);
+        if (demoLevel.IsPrologue)
+            return !menu.Escape && HandlePrologueMenuInput(menu);
         if (!demoLevel.Complete) return false;
 #if UNITY_EDITOR
-        if (IsRouteTesting) return true;
+        if (IsRouteTesting) return !menu.Escape;
 #endif
+        if (menu.Escape)
+        {
+            if (!demoLevel.CanAdvanceOnAnyKey)
+            {
+                flow.ExitToTitle();
+                return true;
+            }
+            return false;
+        }
         if (completeAge < 0.35f) return true;
 
         bool advancePressed = menu.AnyKey || menu.Click || menu.Confirm;
