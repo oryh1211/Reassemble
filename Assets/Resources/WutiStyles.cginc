@@ -61,146 +61,274 @@ float paintDrop(float column, float down, float reach, float softness)
     return revSmoothstep(softness,-softness,d)*smoothstep(-.15,0,down);
 }
 
-// G1. The hard parapet edge also separates the two pixel workloads.
+// Distances below use screen heights, including the artwork on the wall.
+float inkBar(float2 v,float2 extent)
+{
+    float2 d=abs(v)-extent;
+    return revSmoothstep(.0016,-.0016,max(d.x,d.y));
+}
+
+float3 throwUp(float3 c,float2 v,float3 dye,float radius)
+{
+    v.x-=.22*v.y;
+    float2 d=float2(v.x,max(0,abs(v.y)-.041));
+    float rim=length(d)-radius;
+    c=lerp(c,black,revSmoothstep(.021,.017,rim));
+    c=lerp(c,dye*(.73+.27*smoothstep(-.14,.04,v.y)),revSmoothstep(.002,-.002,rim));
+    float arc=abs(length(v-float2(0,.041))-radius+.022);
+    float gloss=revSmoothstep(.008,.004,arc)*smoothstep(.045,.09,v.y-v.x)*step(v.x,.012);
+    float hole=length(float2(v.x,max(0,abs(v.y)-.019)));
+    return lerp(lerp(c,black,revSmoothstep(.019,.014,hole)),milk,gloss);
+}
+
+float3 pasteSheet(float3 c,float2 v,float2 size,float tilt,float3 paper,float3 dye)
+{
+    v+=tilt*float2(v.y,-v.x);
+    float fold=size.x+size.y-v.x+v.y;
+    c=lerp(c,black,.85*inkBar(v-float2(.011,-.014),size));
+    float2 uv=v/size;
+    float slash=uv.y-.66*uv.x;
+    float mark=max(step(length(uv+float2(.24,-.24)),.46),step(abs(slash+.31),.17));
+    float3 art=lerp(paper,dye,mark);
+    art=lerp(art,black,max(step(abs(slash+.59),.047),inkBar(uv-float2(.34,.79),float2(.48,.065))));
+    return lerp(c,fold<.078?paper*.56:art,inkBar(v,size)*step(.039,fold));
+}
+
+float3 wallMural(float2 pt,float grain)
+{
+    float3 cyan=float3(25,211,230)/255., yellow=_Accent2.rgb;
+    float3 wall=lerp(float3(21,19,31),float3(32,29,45),saturate(1+pt.y*2))/255.;
+    float2 brick=pt*float2(7,18);
+    brick.x+=frac(.5*floor(brick.y));
+    float2 b=floor(brick);
+    float chip=hash21(float2(floor((b.x+b.y*.4)/4),floor(b.y/3)));
+    float exposed=step(.78,chip)*step(.21,hash21(b))*step(.046,min(frac(brick.x),frac(brick.y)));
+    wall+=float3(.18,.055,.032)*exposed-.041*step(.991,frac(pt.x*1.54));
+    float unit=pt.x/1.45+.5;
+    float id=floor(unit), r=hash21(float2(id,17));
+    float2 v=float2((frac(unit)-.5)*1.45,(pt.y+.303)*1.23);
+    v.y+=(r-.5)*.057*v.x;
+    float3 c=wall;
+    // Shuffle each group of three while keeping all three motifs in view on a long pan.
+    float kind=frac((id+floor(3*hash21(float2(floor(id/3),2))))/3+.12);
+    UNITY_BRANCH if(kind<.333){
+        float drops=paintDrop((v.x+1)*34,(-v.y-.133)*34,4.2,.042);
+        c=lerp(c,lerp(milk,cyan,step(.4,frac(v.x*3))),drops*step(abs(v.x),.459));
+        c=throwUp(c,v+float2(.389,.015),scarlet,.154);
+        c=throwUp(c,v+float2(.135,-.02),cyan,.149);
+        c=throwUp(c,v-float2(.115,-.027),yellow,.134);
+        c=throwUp(c,v-float2(.354,.018),scarlet,.147);
+    } else UNITY_BRANCH if(kind<.666){
+        v+=float2(.012*(grain-.5),.009*(grain-.5));
+        float2 a=v+float2(.393,.004);
+        a.y-=.21*a.x;
+        float crown=max(abs(a.x)-.168-.24*a.y,max(-.083-a.y,a.y-.146+1.23*min(abs(a.x),abs(abs(a.x)-.20))));
+        crown=min(crown,max(abs(a.x)-.142,abs(a.y+.119)-.015));
+        float2 z=v+float2(.044,0);
+        z.x-=z.y*.62;
+        float bolt=max(abs(z.y)-.191,abs(z.x+.039*sign(z.y))-.086+.32*abs(z.y));
+        float2 s=abs(v-float2(.213,.043));
+        float star=min(max(s.x,s.y)+3*min(s.x,s.y),1.02*(s.x+s.y+3*abs(s.x-s.y)))-.125;
+        float2 t=v-float2(.467,-.041);
+        t.y-=.5*t.x;
+        float arrow=min(max(abs(t.x)-.136,abs(t.y)-.032),max(abs(t.x-.075)-.071,abs(t.y)+t.x-.155));
+        float d=min(min(crown,bolt),min(star,arrow));
+        float3 dye=d==crown?yellow:d==bolt?milk:d==star?cyan:yellow;
+        c=lerp(c,dye,.29*revSmoothstep(.066,0,d));
+        c=lerp(c,dye,revSmoothstep(.006,-.005,d));
+    } else {
+        c=pasteSheet(c,v+float2(.342,.009),float2(.211,.153),-.158,milk,scarlet);
+        c=pasteSheet(c,v-float2(.012,.02),float2(.187,.18),.123,yellow,black);
+        c=pasteSheet(c,v-float2(.338,-.033),float2(.197,.124),-.07,scarlet,cyan);
+    }
+    return lerp(wall,c,.62+.11*grain)+.026*(grain-.5);
+}
+
 float3 styleGraffitiWallSky(float2 p,float2 fullQ,bool isInset,float viewportHeight,float scroll,float drive)
 {
+    float wx=p.x+.30*scroll;
+    float slab=wx/1.3+.31;
+    float wallTop=-.08+.12*hash21(float2(floor(slab),3));
+    float height=p.y-wallTop;
     float3 yellow=_Accent2.rgb;
-    UNITY_BRANCH if(p.y>-.02){
-        float3 c=lerp(float3(232,224,206),float3(244,239,226),saturate(p.y*2))/255.;
-        float u=(p.x+.12*scroll)*5;
-        float h=hash21(float2(floor(u),13));
-        float x=frac(u)-.5, y=p.y-.015-.075*h;
-        float mill=step(y,0);
-        mill=max(mill,box(float2(x+.29,y-.04),float2(.039,.05))*step(.42,h));
-        float tankX=abs(x-.19);
-        float tank=max(step(tankX,.111)*step(.045,y)*step(y,.115-.21*tankX),
-                       step(abs(tankX-.075),.009)*step(y,.05));
-        c=lerp(c,float3(168,162,152)/255.,max(mill,tank*step(h,.36)));
+    float3 result=0;
+    UNITY_BRANCH if(height<=0){
+        float grain=hash21(floor(float2(wx,p.y)*440));
+        float3 c=wallMural(float2(wx,p.y),grain);
+        if(height>-.039) c=height<-.031?black:float3(.46,.44,.49)+.065*grain+.26*step(-.011,height);
+        float spill=abs(frac(wx*1.39+.18)-.5);
+        float run=paintDrop(wx*49,-height*49,7.8,.05);
+        float cover=revSmoothstep(.146,.093,spill+.028*grain);
+        result=lerp(c,lerp(scarlet,yellow,step(.5,frac(wx*.695+.09))),cover*max(run,revSmoothstep(.022,.005,-height+.009*grain))*.85);
+    }
+    else {
+        float3 c=lerp(float3(232,224,206),float3(255,249,229),saturate(p.y*2))/255.;
         UNITY_BRANCH if(!isInset && fullQ.y>.61){
             float2 edge=float2(min(fullQ.x,1-fullQ.x),1-fullQ.y);
-            float2 r=edge*float2(2.28,3.9);
-            float mist=1-dot(r,r)+.87*(fastFbm2(fullQ*float2(13,9))-.5);
+            float2 radial=edge*float2(2.46,3.9);
+            float mist=1-dot(radial,radial)+.87*(fastFbm2(fullQ*float2(13,9))-.5);
             float dust=hash21(floor(fullQ*float2(860,480)));
             float reach=(10+3*drive)*min(1,1.43*viewportHeight);
             float drips=paintDrop(fullQ.x*72,edge.y*40,reach,.026);
             float cover=max(smoothstep(.04,.82,mist),drips*revSmoothstep(.39,.19,edge.x));
             cover=max(cover,step(.966,dust)*smoothstep(-.5,.25,mist));
-            c=lerp(c,lerp(scarlet,yellow,step(.5,fullQ.x)),cover);
+            c=lerp(c,lerp(scarlet,yellow,smoothstep(.42,.58,fullQ.x)),cover);
         }
-        return c;
+        float u=(p.x+.14*scroll)*2.64+.28;
+        float h=hash21(float2(floor(u),13));
+        float x=(frac(u)-.5)/2.64, y=p.y-.053-.098*h;
+        float3 steel=float3(.35,.32,.33);
+        float panes=inkBar(frac(float2(x*19,y*13))-.5,float2(.276,.31));
+        if(y<0) c=lerp(float3(.74,.69,.65)-.16*h,steel,.35*panes+.32*step(-.012,y));
+        else {
+            float leg=abs(x);
+            float brace=step(min(abs(leg-.061),abs(leg-abs(.061-y*1.7))),.0035)*step(y,.072);
+            float mode=frac((floor(u)+1)/3+.12);
+            if(mode<.333){
+                float tank=inkBar(float2(x,y-.123),float2(.079,.061));
+                c=lerp(c,steel,brace);
+                c=lerp(c,float3(.55,.405,.34)+.092*frac(x*56)-.13*step(.89,frac(y*25)),tank);
+                if(leg<.094 && y>.178 && y<.233-.54*leg) c=steel;
+            } else if(mode<.666){
+                c=lerp(c,steel,brace);
+                float2 ad=float2(x,y-.125-(.21*h-.105)*x);
+                c=lerp(c,steel,inkBar(ad,float2(.156,.078)));
+                c=lerp(c,milk,inkBar(ad,float2(.151,.073)));
+                float tag=frac((ad.x-.68*ad.y)*(4+3*h)+.16*step(0,ad.y)+h);
+                float3 dye=tag<.37?scarlet:tag<.7?float3(.09,.78,.88):yellow;
+                c=lerp(c,dye,.89*inkBar(ad,float2(.139,.061)));
+            } else {
+                float stack=inkBar(float2(x+.102,y),float2(.024,.144));
+                stack=max(stack,inkBar(float2(x+.102,y-.138),float2(.03,.009)));
+                float vent=max(inkBar(float2(x-.084,y),float2(.015,.086)),inkBar(float2(x-.101,y-.085),float2(.031,.016)));
+                c=lerp(c,steel,max(stack,vent));
+                if(abs(x)<.06 && y<.053) c=.56+.12*step(.46,frac(x*158));
+            }
+        }
+        float lx=frac((p.x+.20*scroll)*.71+.12)-.5;
+        float sag=lx*lx-.25;
+        float wire=min(abs(p.y-.414-.46*sag),abs(p.y-.389-.59*sag));
+        float post=.5-abs(lx);
+        float pole=max(step(post,.005)*step(p.y,.446),inkBar(float2(post,p.y-.405),float2(.045,.006)));
+        c=lerp(c,black,max(pole,revSmoothstep(.0027,.0004,wire)));
+        float fence=.116+.048*step(.5,frac(floor(slab)*.5));
+        float2 mesh=abs(frac((wx+float2(height,-height))*25)-.5);
+        float net=revSmoothstep(.048,.006,min(mesh.x,mesh.y));
+        float rail=max(step(abs(height-fence),.0035),step(.489,abs(frac(slab*4)-.5)));
+        result=lerp(c,black,step(height,fence+.0035)*max(.48*net,.81*rail));
     }
-
-    else {
-        float wx=p.x+.32*scroll;
-        float2 brick=float2(wx*4,p.y*12);
-        brick.x+=frac(floor(brick.y)*.5);
-        float grain=hash21(floor(float2(wx,p.y)*420));
-        float3 c=lerp(float3(23,21,34),float3(35,32,48),saturate(1+p.y*2))/255.;
-        c+=.023*(grain-.5)+.018*hash21(floor(brick))-.024*step(.98,max(frac(brick.x),frac(brick.y)));
-
-        float u=wx-.51*p.y;
-        float zig=abs(frac(u*2.35+.23*abs(frac(u*1.28)-.5))-.5);
-        float band=abs(p.y+.385-.54*zig+.058*(frac(u*1.75)-.5));
-        float slash=abs(frac(u*3.1+p.y*.92)-.5)*.32+.11*abs(p.y+.245);
-        float dist=min(band-.043,slash-.049)+.016*(grain-.5);
-        float mask=smoothstep(-.49,-.38,p.y)*revSmoothstep(-.058,-.105,p.y);
-        float3 paint=lerp(float3(.098,.827,.902),scarlet,step(band-.006,slash));
-        paint=lerp(paint,yellow,step(.81,frac(u*3.1+p.y*.92+.21)));
-        c=lerp(c,black,mask*revSmoothstep(.028,.012,dist));
-        c=lerp(c,paint,mask*(.42+.16*grain)*revSmoothstep(.009,-.005,dist));
-
-        float2 a=float2(frac(wx*1.42)-.5,p.y+.17);
-        a.y-=a.x*.21;
-        float arrow=max(box(a,float2(.092,.009)),step(abs(abs(a.y)+a.x-.1),.014)*step(.047,a.x)*step(a.x,.11));
-        c=lerp(c,milk,.62*arrow);
-        float2 s=float2(frac(wx*2.62)-.5,p.y+.437);
-        s.y+=s.x*.065;
-        float label=box(s,float2(.072,.021));
-        float id=frac(floor(wx*2.62)*.39+.43);
-        c=lerp(c,id<.33?yellow:id<.66?scarlet:milk,label*.78);
-        c=lerp(c,black,label*step(.63,frac(s.y*170))*step(abs(s.x),.05));
-        if(p.y>-.053) c=p.y<-.045?black:float3(.28,.26,.33)+.052*grain+.105*step(-.026,p.y);
-        return c;
-    }
+    return result;
 }
 
-// W4B. Pigment follows its source layer, including below the awning hem.
+// Two scales of pigment pulled down from a wet edge, in the source's scroll frame.
+float wetPull(float x,float down,float emo)
+{
+    float column=x*17;
+    float reach=(.074+.156*emo)*(.35+.65*hash21(float2(floor(column),6)));
+    float broad=revSmoothstep(.5,.025,abs(frac(column)-.5))*revSmoothstep(reach+.042,0,down)*smoothstep(-.047,0,down);
+    float fine=paintDrop(x*48,down*48,5.4+6.8*emo,.175);
+    return max(broad,.81*fine);
+}
+
 float3 styleWatercolorNycSky(float2 p,float2 q,float scroll,float drive)
 {
     float emo=saturate(drive*1.15);
-    float3 paper=float3(255,246,236)/255.;
-    float3 rose=lerp(float3(255,102,164),float3(255,64,158),emo)/255.;
-    float3 violet=lerp(float3(134,116,230),float3(142,104,245),emo)/255.;
-    float3 gold=lerp(float3(255,227,196),float3(255,200,132),emo)/255.;
+    float3 paper=float3(255,246,234)/255.;
+    float3 rose=lerp(float3(255,102,164),float3(255,61,156),emo)/255.;
+    float3 violet=lerp(float3(136,120,234),float3(142,98,245),emo)/255.;
+    float3 gold=lerp(float3(255,229,204),float3(255,198,126),emo)/255.;
     float3 lake=lerp(float3(86,212,204)/255.,violet,emo);
-    float wx=p.x+.28*scroll;
-    float farX=p.x+.12*scroll;
-    float n=fastFbm2(float2(farX,p.y)*3.8);
+    float wx=p.x+.28*scroll, farX=p.x+.12*scroll;
+    float cloud=valueNoise(float2(farX*3.1,p.y*4.7));
+    float brush=valueNoise(float2(farX*32,p.y*3.2));
+    float wash=valueNoise(float2(wx*26,p.y*2.4));
     float fiber=hash21(floor(p*570))-.5;
-    float bloom=n+.19*p.x;
-    float3 dye=lerp(lake,rose,smoothstep(.28,.73,bloom+.16*emo));
-    float backrun=revSmoothstep(.032,.003,abs(n-.48));
-    float3 c=lerp(paper,dye,.22+.45*n+.31*emo);
-    c=lerp(c,gold,saturate(.72-abs(p.x)*1.5-abs(p.y-.07)+.35*(n-.5)));
-    c=lerp(c,float3(1,.957,.894),.54*smoothstep(.32,.59,p.y+.13*n));
-    c-=.052*backrun;
+    float2 halo=float2(p.x*1.18,(p.y-.194)*2.14);
+    float glow=revSmoothstep(1.08,.015,dot(halo,halo)+.45*(cloud-.5));
+    float3 skyDye=lerp(float3(107,224,214),float3(255,122,180),smoothstep(-.46,.29,p.x+.65*(cloud-.5)))/255.;
+    skyDye=lerp(skyDye,float3(165,146,245)/255.,.67*smoothstep(.52,.93,cloud));
+    skyDye=lerp(skyDye,lerp(violet,rose,smoothstep(.13,.59,cloud+.24*p.x)),emo);
+    float3 c=lerp(paper,skyDye,.46+.29*cloud+.25*emo);
+    c=lerp(c,lerp(gold,paper,glow*(.97-.77*emo)),glow);
 
-    float y=q.y+.012*(n-.5)+.003*fiber;
-    float u=farX*6.5;
+    // Soft setbacks and a light-catching cornice. Fade to transparent at cell boundaries.
+    float y=q.y+.033*(brush-.5)+.004*fiber;
+    float u=farX*5.2;
     float h=hash21(float2(floor(u),4));
-    float dx=abs(frac(u)-.5);
-    float roof=.43+.31*h+.05*step(dx,.32)+.042*step(dx,.18)+.122*step(dx,.025)*step(.64,h);
-    float tower=revSmoothstep(.009,-.009,max(y-roof,(dx-.46)*.15));
-    float trail=paintDrop(farX*22,(roof-.14-y)*22,2+6*emo,.1);
-    float3 tint=lerp(violet,gold,.52*h);
-    c=lerp(c,tint,tower*(.35+.23*n)*smoothstep(.29,.61,y));
-    c=lerp(c,lerp(lake,rose,emo),trail*tower*(.12+.29*emo));
-    c=lerp(c,gold,.41*revSmoothstep(.23,.01,abs(y-.42)));
+    float dx=abs(frac(u)-.5)/5.2;
+    float roof=.486+.253*h+.059*revSmoothstep(.064,.03,dx)+.108*revSmoothstep(.026,0,dx)*step(.62,h);
+    float body=revSmoothstep(.018,-.012,dx-.066+.018*(brush-.5));
+    float tower=body*revSmoothstep(.018,-.019,y-roof);
+    float3 tint=lerp(lerp(lake,violet,h),lerp(rose,gold,.46*h),smoothstep(.32,roof,y+.12*(brush-.5)));
+    float streak=revSmoothstep(.44,.12,abs(frac(farX*35)-.5))*smoothstep(.38,.78,brush);
+    tint=lerp(tint,paper,.46*revSmoothstep(.041,0,abs(y-roof))+.32*streak);
+    float fall=wetPull(farX,.47-y,emo);
+    c=lerp(c,tint,tower*(.39+.21*brush+.19*emo)*max(smoothstep(.34,.47,y),fall));
+    c=lerp(c,gold,.34*revSmoothstep(.19,.01,abs(y-.385)));
 
-    // Skip the entire storefront and reflection pass above the tallest facade.
-    UNITY_BRANCH if(y<.595){
-        float shop=wx*3;
-        float seed=hash21(float2(floor(shop),3));
-        float x=(frac(shop)-.5)/3;
-        float3 facade=lerp(lake,rose,smoothstep(.22,.76,seed+.14*emo));
-        float top=.38+.2*seed;
-        float wall=revSmoothstep(.011,-.008,y-top);
-        float2 pane=abs(frac(float2(shop*4,y*12))-.5);
-        float glass=revSmoothstep(.32,.19,max(pane.x,pane.y));
-        c=lerp(c,facade,wall*(.33+.29*n+.18*emo));
-        c=lerp(c,violet,wall*glass*.27);
-        float hem=.258+.043*seed;
-        float2 arch=float2(x*7.2,(y-hem)*11);
-        float awning=revSmoothstep(1.09,.94,dot(arch,arch))*smoothstep(-.011,.001,y-hem);
-        float stripe=smoothstep(.21,.35,abs(frac(shop*11)-.5));
-        c=lerp(c,lerp(facade,paper,.53*stripe),awning*.87);
+    UNITY_BRANCH if(q.y<.69){
+        // One variable split per pair keeps neighbouring blocks contiguous without a search.
+        float pairId=floor(wx+.24), localX=frac(wx+.24);
+        float split=.39+.22*hash21(float2(pairId,9));
+        float right=step(split,localX);
+        float width=lerp(split,1-split,right);
+        float x=localX-right*split-.5*width;
+        float id=pairId*2+right;
+        float r=hash21(float2(id,3)), mixHue=hash21(float2(id,12));
+        y=q.y+.036*(wash-.5)+.003*fiber;
+        float top=.402+.223*r;
+        float side=revSmoothstep(.015,-.015,abs(x)-.5*width+.026+.034*frac(17*r)+.019*(wash-.5));
+        float wall=side*revSmoothstep(.018,-.017,y-top);
+        float3 dye=lerp(lake,rose,smoothstep(.18,.81,mixHue+.16*emo));
+        float3 baseDye=lerp(violet,dye,.28+.62*wash);
+        float3 facade=lerp(baseDye,lerp(rose,gold,mixHue*.74),smoothstep(.19,top,y+.146*(wash-.5)));
+        float windowLight=revSmoothstep(.42,.08,abs(frac(wx*18)-.5))*smoothstep(.42,.78,wash);
+        facade=lerp(facade,paper,.52*windowLight+.53*revSmoothstep(.036,0,abs(y-top)));
+        float shop=1-abs(right-step(.5,hash21(float2(pairId,23))));
+        float hem=.258+.052*mixHue;
+        float span=revSmoothstep(.016,-.014,abs(x)-.37*width);
+        float glass=shop*span*smoothstep(.127,.21,y)*revSmoothstep(hem+.016,hem-.014,y);
+        facade=lerp(facade,lerp(gold,paper,wash),glass*.82);
+        float foot=.18+.055*frac(r*9);
+        float melt=wetPull(wx,lerp(foot,hem,shop*span)-y,emo);
+        c=lerp(c,facade,wall*(.58+.21*wash+.2*emo)*smoothstep(.078,foot+.054,y));
+        float2 arch=float2(x/(.388*width),(y-hem)*9.6);
+        float canopy=shop*revSmoothstep(1.18,.79,dot(arch,arch))*smoothstep(-.018,.01,y-hem);
+        float stripe=smoothstep(.092,.418,abs(frac(x*24)-.5));
+        c=lerp(c,lerp(dye,paper,.72*stripe),canopy*.94);
+        c=lerp(c,lerp(dye,rose,emo),side*melt*(.48+.44*emo));
 
-        // A quarter-circle neck joins the pole and the hanging lantern.
-        float2 pole=float2(frac(wx*1.5)/1.5-.15,y-.404);
-        float2 arc=pole-float2(.089,0);
-        float lamp=max(step(abs(pole.x),.004)*step(pole.y,0),
-                       step(abs(length(arc)-.089),.004)*step(0,pole.y)*step(arc.x,0));
-        float2 signalPos=pole-float2(.022,-.071);
-        float2 news=pole+float2(.061,.22);
-        float hardware=max(lamp,max(box(signalPos,float2(.023,.035)),box(news,float2(.033,.047))));
-        c=lerp(c,lerp(violet,lake,.4)*.69,.79*hardware);
-        float light=max(revSmoothstep(.018,.009,length(signalPos)),
-                        revSmoothstep(.031,.011,length(arc-float2(0,.089))));
-        c=lerp(c,float3(1,.91,.65),max(light,box(news-float2(0,.018),float2(.025,.014))*.7));
-
-        float start=abs(signalPos.x)<.024?.298:abs(x)<.139?hem:top;
-        float drip=paintDrop(wx*22,(start-y)*22,2.4+4.8*emo,.085);
-        float thin=paintDrop(wx*46,(start-y)*46,3+9*emo,.072);
-        float3 wet=lerp(facade*.91,lerp(rose,violet,thin),emo);
-        c=lerp(c,wet,max(drip,.82*thin)*(.44+.46*emo));
-        if(q.y<.14){
-            float ripple=frac(y*63+.18*n);
-            float streak=smoothstep(.1,.88,frac(wx*12+.28*ripple));
-            float3 reflection=lerp(lerp(lake,rose,.28+.46*streak),facade,.42);
-            c=lerp(c,lerp(paper,reflection,.42+.28*n+.12*ripple),revSmoothstep(.14,.11,q.y));
+        float3 hardware=lerp(violet,lake,.31)*.65;
+        float ground=smoothstep(.123,.176,q.y);
+        float2 s=float2(x+.25*width+.004*(wash-.5),q.y-.39-.081*mixHue);
+        float pole=revSmoothstep(.01,.001,abs(s.x))*ground;
+        float prop=frac((id+floor(3*hash21(float2(floor(id/3),18))))/3+.12);
+        if(prop<.333){
+            float2 neck=s-float2(.099,0);
+            float arc=revSmoothstep(.01,.001,abs(length(neck)-.099))*revSmoothstep(.005,0,neck.x);
+            c=lerp(c,hardware,.81*(s.y<0?pole:arc));
+            float lamp=length(neck-float2(0,.096));
+            c=lerp(c,gold,.74*revSmoothstep(.109,.003,lamp));
+            c=lerp(c,paper,revSmoothstep(.027,.008,lamp));
+        } else if(prop<.666){
+            s.y+=.056;
+            float housing=revSmoothstep(.009,-.004,max(abs(s.x)-.033,abs(s.y)-.046));
+            c=lerp(c,hardware,.88*max(housing,pole*step(s.y,0)));
+            float man=min(length(s-float2(0,.021))-.007,max(abs(s.x)-.004,abs(s.y-.004)-.011));
+            man=min(man,max(abs(abs(s.x)+.55*s.y)-.003,abs(s.y+.016)-.011));
+            man=min(man,max(abs(s.y+.58*abs(s.x)-.01)-.003,abs(s.x)-.017));
+            c=lerp(c,paper,revSmoothstep(.004,-.001,man));
+        } else if(mixHue>.52){
+            float2 news=abs(float2(x-.067,q.y-.191));
+            c=lerp(c,hardware,.68*revSmoothstep(.012,-.008,max(news.x-.041,news.y-.048)));
+            c=lerp(c,gold,.69*revSmoothstep(.009,-.004,max(news.x-.027,abs(q.y-.21)-.011)));
         }
+        float mirror=wash*.69+.31*brush;
+        float3 reflection=lerp(lerp(lake,rose,smoothstep(.18,.82,mirror)),gold,.43*streak);
+        reflection=lerp(reflection,paper,(.19+.37*cloud)*(1-.75*emo));
+        c=lerp(c,reflection,revSmoothstep(.163,.055,q.y+.014*(wash-.5))*(1-.53*melt));
     }
-    return c+.036*fiber;
+    return c+.029*fiber;
 }
 
 // C3B. Roof height includes the conical tank. Cut edge and ink shadow
@@ -284,12 +412,12 @@ float3 styleCollagePhotoSky(float2 p,float2 q,float2 fullQ,bool isInset,float sc
         cut+=.027*(dust-.5)+.058*(abs(frac(e.x*23+fullQ.x*3)-.5)-.25);
         float dotsRed=dots((fullQ+jitter)*float2(83,47),.29+.072*drive);
         float3 red=scarlet*float3(.960,.907,1.13);
-        if(cut<.025) c=cut>.014?black:cut>0?1:lerp(red,black,.42*dotsRed+.11*dust);
+        if(cut<.025) c=cut>.014?black:cut>0?float3(1,1,1):lerp(red,black,.42*dotsRed+.11*dust);
 
-        // Two pasted letters on the left, one reversed Z on the right.
+        // Two pasted letters on the left, one upright Z on the right.
         float side=step(.5,fullQ.x);
-        float index=step(.166,e.x)*(1-side)+2*side;
-        float2 a=float2((e.x-.135-.06*step(.5,index)*(1-side))*1.78,.093-e.y);
+        float index=step(.169,e.x)*(1-side)+2*side;
+        float2 a=float2((e.x-.135-.068*step(.5,index)*(1-side))*1.78,.093-e.y);
         a.x*=1-2*side;
         float tilt=index==1?-.18:.24;
         a+=float2(a.y,-a.x)*tilt;
