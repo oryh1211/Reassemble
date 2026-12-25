@@ -30,6 +30,7 @@ internal struct LinkInputFrame
     public LinkControl Arrows;
     public LinkForm FormPressed;
     public bool Reset;
+    public bool Interact;
     public bool Overview;
     public bool Throw;
     public bool Reel;
@@ -87,6 +88,7 @@ internal static class LinkInput2D
             else if (keys.qKey.wasPressedThisFrame) frame.FormPressed = LinkForm.Vertical;
             frame.Overview = keys.tabKey.isPressed;
             frame.Reset = keys.rKey.wasPressedThisFrame;
+            frame.Interact = keys.fKey.wasPressedThisFrame;
             if (keys.digit1Key.wasPressedThisFrame) frame.Selection = 0;
             if (keys.digit2Key.wasPressedThisFrame) frame.Selection = 1;
             if (keys.digit3Key.wasPressedThisFrame) frame.Selection = 2;
@@ -110,6 +112,7 @@ internal static class LinkInput2D
         else if (Input.GetKeyDown(KeyCode.Q)) frame.FormPressed = LinkForm.Vertical;
         frame.Overview = Input.GetKey(KeyCode.Tab);
         frame.Reset = Input.GetKeyDown(KeyCode.R);
+        frame.Interact = Input.GetKeyDown(KeyCode.F);
         if (Input.GetKeyDown(KeyCode.Alpha1)) frame.Selection = 0;
         if (Input.GetKeyDown(KeyCode.Alpha2)) frame.Selection = 1;
         if (Input.GetKeyDown(KeyCode.Alpha3)) frame.Selection = 2;

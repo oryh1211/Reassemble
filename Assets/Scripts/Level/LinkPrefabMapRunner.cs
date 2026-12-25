@@ -24,6 +24,10 @@ internal sealed class LinkPrefabMapRunner
     internal LinkMechanisms2D Anchor => CurrentAnchor ?? Crossing;
 
     internal bool Hit { get; private set; }
+    internal bool AtExitReady { get; private set; }
+    internal bool ExitReadyForPortal => GateOpen && !missing && CurrentForm == LinkForm.Whole &&
+        map && map.exit && map.exit.Powered;
+    internal Vector2 ExitPos => map && map.exit ? map.exit.Pos : Vector2.zero;
     internal bool Complete { get; private set; }
     internal float CompletedAt { get; private set; }
     internal LinkForm CurrentForm { get; private set; }
@@ -72,7 +76,7 @@ internal sealed class LinkPrefabMapRunner
         releasedAnchor = null;
         spring.Reset();
         tunnelDone = map.relayDone;
-        Complete = missing = airborne = false;
+        AtExitReady = Complete = missing = airborne = false;
         headSeated = true;
         attachedArms = attachedLegs = 2;
         CurrentForm = LinkForm.Whole;
@@ -98,6 +102,11 @@ internal sealed class LinkPrefabMapRunner
                 case LinkPiece.Gate:
                 case LinkPiece.Hazard:
                     materials?.ApplyToMapItem(p);
+                    break;
+                case LinkPiece.Exit:
+                    if (p.face) p.face.enabled = false;
+                    foreach (var part in p.GetComponentsInChildren<SpriteRenderer>(true))
+                        if (part.name == "Frame") part.enabled = false;
                     break;
                 case LinkPiece.SpawnPoint:
                     p.face.enabled = false;
@@ -167,8 +176,9 @@ internal sealed class LinkPrefabMapRunner
         p.waitingRelease = p.rearmPending = false;
     }
 
-    internal bool Step(LinkBody2D bodies, LinkTethers2D tethers, LinkSpringBonus2D spring, bool reel)
+    internal bool Step(LinkBody2D bodies, LinkTethers2D tethers, LinkSpringBonus2D spring, bool reel, bool interact = false)
     {
+        AtExitReady = false;
         if (HeadRoute && !tethers.HeadSeated && !sawHead)
         {
             sawHead = true;
@@ -270,7 +280,8 @@ internal sealed class LinkPrefabMapRunner
             savedNotice = Time.time + 1.25f;
         }
 
-        if (GateOpen && !missing && map.exit.Powered && map.exit.Touch(bodies))
+        AtExitReady = ExitReadyForPortal && map.exit.Touch(bodies);
+        if (AtExitReady && interact)
         {
             Complete = true;
             CompletedAt = Time.time;

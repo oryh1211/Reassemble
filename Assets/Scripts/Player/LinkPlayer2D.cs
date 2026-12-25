@@ -48,6 +48,9 @@ public sealed class LinkPlayer2D : MonoBehaviour
     private LinkSplitCamera2D cameraRig;
     private LinkPrototypeView2D view;
     private LinkComicArt comic;
+    private LinkPortalVisuals portals;
+    private Transform viewRoot;
+    private bool interact;
 
     private LinkInputFrame input;
     private bool jumpA;
@@ -110,14 +113,17 @@ public sealed class LinkPlayer2D : MonoBehaviour
     internal bool PendingJumpB { get => jumpB; set => jumpB = value; }
     internal bool PendingReset { get => reset; set => reset = value; }
     private float? scaleBeforeRoute;
+    private bool? runInBackgroundBeforeRoute;
 
     internal void BeginRouteTesting(float scale)
     {
         StopRouteTesting();
         scaleBeforeRoute = Time.timeScale;
+        runInBackgroundBeforeRoute = Application.runInBackground;
         UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += StopRouteTesting;
         UnityEditor.EditorApplication.playModeStateChanged += OnRouteModeChanged;
         Application.logMessageReceived += OnRouteLog;
+        Application.runInBackground = true;
         Time.timeScale = scale;
     }
 
@@ -139,6 +145,11 @@ public sealed class LinkPlayer2D : MonoBehaviour
         if (!scaleBeforeRoute.HasValue) return;
         float restored = scaleBeforeRoute.Value;
         scaleBeforeRoute = null;
+        if (runInBackgroundBeforeRoute.HasValue)
+        {
+            Application.runInBackground = runInBackgroundBeforeRoute.Value;
+            runInBackgroundBeforeRoute = null;
+        }
         UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= StopRouteTesting;
         UnityEditor.EditorApplication.playModeStateChanged -= OnRouteModeChanged;
         Application.logMessageReceived -= OnRouteLog;
@@ -191,7 +202,9 @@ public sealed class LinkPlayer2D : MonoBehaviour
             },
             HandlePrologueMenuInput);
         Vector2 spawn = transform.position;
-        view = new LinkPrototypeView2D(runtimeRoot, spriteAtlas);
+        viewRoot = new GameObject("Player artwork").transform;
+        viewRoot.SetParent(runtimeRoot, false);
+        view = new LinkPrototypeView2D(viewRoot, spriteAtlas);
         bodies = new LinkBody2D(runtimeRoot, spawn, solidLayers, view.Surface);
         tethers = new LinkTethers2D(bodies, runtimeRoot, view.Surface);
         movement = new LinkMovement2D(bodies, tethers);
@@ -203,6 +216,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         {
             comic = new LinkComicArt(runtimeRoot, demoLevel.transform);
             demoLevel.SetMaterialPalette(comic.Materials);
+            portals = new LinkPortalVisuals(runtimeRoot);
         }
         Render(0f);
         if (demoLevel) flow.ChangePage(LinkPage.Title);
@@ -274,6 +288,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         jumpA |= input.Wasd.Jump;
         jumpB |= input.Arrows.Jump;
         reset |= input.Reset;
+        interact |= input.Interact;
         if (input.FormPressed != LinkForm.Whole)
             toggle = input.FormPressed;
         if (input.Selection >= 0)
@@ -301,7 +316,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         }
         if (demoLevel != null && demoLevel.Complete)
         {
-            if (reset || demoLevel.ReadyForNext)
+            if (reset || interact || demoLevel.ReadyForNext)
             {
                 demoLevel.Advance();
                 ResetPlayer();
@@ -311,7 +326,11 @@ public sealed class LinkPlayer2D : MonoBehaviour
         }
         bool manualReset = reset;
         bool fallen = demoLevel ? demoLevel.IsFallen(bodies) : bodies.Fallen;
-        bool hazardHit = !manualReset && !fallen && demoLevel != null && demoLevel.Step(bodies, tethers, input.Reel);
+        bool triggerExit = interact;
+#if UNITY_EDITOR
+        if (IsRouteTesting) triggerExit = true;
+#endif
+        bool hazardHit = !manualReset && !fallen && demoLevel != null && demoLevel.Step(bodies, tethers, input.Reel, triggerExit);
         if (manualReset || fallen || hazardHit)
         {
 #if UNITY_EDITOR
@@ -331,6 +350,8 @@ public sealed class LinkPlayer2D : MonoBehaviour
 
         if (demoLevel != null && demoLevel.Complete)
         {
+            portals?.TriggerExitWarp();
+            ui.SpawnSplitSfx(demoLevel.ExitWorldPos, LinkForm.Vertical);
             ClearActions();
             return;
         }
@@ -488,6 +509,9 @@ public sealed class LinkPlayer2D : MonoBehaviour
         SyncLevelSfxState();
         selected = LinkPart.Head;
         view.Opening = demoLevel && demoLevel.IsPrologue;
+        if (demoLevel && !demoLevel.IsPrologue)
+            portals?.TriggerSpawn(bodies.Body(0).position - Vector2.up * LinkBody2D.LegHeight,
+                demoLevel.PreviousStylePlate, demoLevel.StylePlate);
     }
 
     private void SyncLevelSfxState()
@@ -557,7 +581,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
 
     internal void ClearActions()
     {
-        jumpA = jumpB = reset = false;
+        jumpA = jumpB = reset = interact = false;
         toggle = LinkForm.Whole;
         queuedPart = null;
     }
@@ -584,7 +608,11 @@ public sealed class LinkPlayer2D : MonoBehaviour
         Vector2 target = default;
         bool validAim = (!demoLevel || !demoLevel.IsPrologue) && !OverSignalButton && TryTarget(selected, out target);
         Vector2 aim = validAim ? AimDirection(selected, origin, target) : Vector2.zero;
+        // The renderer computes world-space anchors. Apply the entrance only after posing.
+        viewRoot.localPosition = Vector3.zero;
+        viewRoot.localScale = Vector3.one;
         view.Render(bodies, tethers, movement, selected, origin, aim, validAim, Slack, EffectiveRopeLimit);
+        portals?.UpdateAndRender(demoLevel, bodies, viewRoot, JoinedCount, deltaTime);
         float targetTension = ComputeTension();
         float tensionRate = targetTension > tension ? 4.5f : 3.0f;
         tension = deltaTime > 0f ? Mathf.MoveTowards(tension, targetTension, deltaTime * tensionRate) : targetTension;
@@ -646,6 +674,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         ui.DrawSignals(demoLevel, cameraRig, bodies, MapHintsEnabled);
         cameraRig.DrawDivider(ui.Style);
         ui.DrawOnomatopoeia(cameraRig, bodies);
+        portals?.DrawPrompt(ui.Style, cameraRig, bodies, demoLevel);
         if (demoLevel && !demoLevel.IsPrologue && demoLevel.Complete)
             ui.DrawClearSpread(demoLevel, completeAge);
         else
@@ -662,6 +691,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
 #endif
         flow?.RestoreTimeScale();
         cameraRig?.Restore();
+        portals?.Dispose();
         comic?.Dispose();
         ui.Dispose();
         view?.Dispose();

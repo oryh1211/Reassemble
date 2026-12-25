@@ -49,14 +49,13 @@ internal sealed class LinkComicArt
 
         foreach (string name in new[]
         {
-            "Tether Switch", "Pad WASD", "Pad arrows", "Takeoff",
-            "Exit Marker Left", "Exit Marker Right", "Exit Marker Top"
+            "Tether Switch", "Pad WASD", "Pad arrows", "Takeoff"
         })
         {
             var obj = stage.Find(name);
             if (!obj) continue;
             var face = obj.GetComponent<SpriteRenderer>();
-            if (Materials.Mechanism && face && (name is "Tether Switch" or "Pad WASD" or "Pad arrows" or "Takeoff"))
+            if (Materials.Mechanism && face)
                 face.sharedMaterial = Materials.Mechanism;
             contours.Add(new Contour(face, name == "Tether Switch" ? .062f : .035f, true));
         }

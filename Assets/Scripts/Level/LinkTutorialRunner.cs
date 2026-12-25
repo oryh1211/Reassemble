@@ -28,6 +28,8 @@ internal sealed class LinkTutorialRunner
 
     internal readonly LinkMechanisms2D Mechanisms = new LinkMechanisms2D();
     internal bool Hit { get; private set; }
+    internal bool AtExitReady { get; private set; }
+    internal bool ExitReadyForPortal { get; private set; }
     internal bool Complete { get; private set; }
     internal float CompletedAt { get; private set; }
     internal bool GateOpen => !gate.activeSelf;
@@ -119,6 +121,11 @@ internal sealed class LinkTutorialRunner
         stripe.gameObject.SetActive(!spec.IsPrologue);
         spring.Reset();
         tunnelDone = pastEdge = false;
+        foreach (var marker in exitMarkers)
+            if (marker) marker.enabled = false;
+        if (finishZone && finishZone.TryGetComponent<SpriteRenderer>(out var finishFace))
+            finishFace.enabled = false;
+        AtExitReady = ExitReadyForPortal = false;
         Complete = Hit = paired = boosted = missing = springCharging = springReady = false;
         padSeated[0] = padSeated[1] = false;
         currentForm = LinkForm.Whole;
@@ -158,8 +165,9 @@ internal sealed class LinkTutorialRunner
         Physics2D.SyncTransforms();
     }
 
-    internal bool Step(LinkLevelSpec spec, LinkBody2D bodies, LinkTethers2D tethers, LinkSpringBonus2D spring)
+    internal bool Step(LinkLevelSpec spec, LinkBody2D bodies, LinkTethers2D tethers, LinkSpringBonus2D spring, bool interact = false)
     {
+        AtExitReady = false;
         if (Touches(bodies, 0, hazardZone) || (bodies.IsSplit && Touches(bodies, 1, hazardZone))) return true;
 
         LinkTutorialSpec tut = spec.Tutorial;
@@ -237,8 +245,10 @@ internal sealed class LinkTutorialRunner
             boosted = true;
         if (sprint && x > edge + gap && !boosted && bodies.IsGrounded(0)) return true;
 
-        if (GateOpen && !bodies.IsSplit && !missing && bodies.IsGrounded(0) &&
-            (!sprint || boosted) && (switchMode != LinkSwitchMode.Spring || spring.Used) && Touches(bodies, 0, finishZone))
+        ExitReadyForPortal = GateOpen && !bodies.IsSplit && !missing &&
+            (!sprint || boosted) && (switchMode != LinkSwitchMode.Spring || spring.Used);
+        AtExitReady = ExitReadyForPortal && !airborne && Touches(bodies, 0, finishZone);
+        if (AtExitReady && interact)
         {
             Complete = true;
             CompletedAt = Time.time;
@@ -257,6 +267,7 @@ internal sealed class LinkTutorialRunner
     internal string Hint(LinkLevelSpec spec, bool split, LinkSpringBonus2D spring)
     {
         if (Complete) return spec.CompleteMessage;
+        if (AtExitReady) return "纸洞已撕开！按 F 穿越到下一关";
         LinkTutorialSpec tut = spec.Tutorial;
         if (tut != null && tut.UsesMechanism)
             return Mechanisms.Hint(currentForm, missing, GateOpen, pastEdge);
@@ -289,8 +300,8 @@ internal sealed class LinkTutorialRunner
         if (sprint && !boosted && arms == 2) return "甩手就能提速！按 2 或 3，左键往右前方扔，落地再收";
         if (switchMode == LinkSwitchMode.Spring && !spring.Used) return "弹射名额仅一次！按住 D 助跑，橙线按 Space 起飞";
         if (sprint && !boosted) return "趁手还没回来！按住 D 助跑，橙线按 Space 起跳";
-        if (missing) return "绿门要查缺勤。按住右键收齐部件再进门";
-        return pastEdge ? "腿没白长！往右进绿门" : "沟不大，别掉价。按住 D 向右，橙线按 Space 起跳";
+        if (missing) return "传送门要查缺勤。按住右键收齐部件再穿越";
+        return pastEdge ? "腿没白长！往右进传送门" : "沟不大，别掉价。按住 D 向右，橙线按 Space 起跳";
     }
 
     internal void Dispose() => Mechanisms.Dispose();

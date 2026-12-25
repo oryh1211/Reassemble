@@ -72,6 +72,13 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal int Checkpoint => UsesPrefabMap ? prefabRunner.Checkpoint : 0;
     internal bool RespawnNotice => UsesPrefabMap && prefabRunner.RespawnNotice;
 
+    internal bool AtExitReady => UsesPrefabMap ? prefabRunner.AtExitReady : TutorialRunner.AtExitReady;
+    internal bool ExitReadyForPortal => UsesPrefabMap ? prefabRunner.ExitReadyForPortal : TutorialRunner.ExitReadyForPortal;
+    internal Vector2 ExitWorldPos => UsesPrefabMap ? prefabRunner.ExitPos + Vector2.up * .15f
+        : new Vector2(finishZone.transform.position.x, 1.18f);
+    internal LinkStylePlate NextStylePlate => LinkStylePlate.ForTheme(LinkLevelCatalog.Get(Current.NextIndex).DefaultArtTheme);
+    internal LinkStylePlate PreviousStylePlate => CurrentIndex <= LinkLevelCatalog.FirstTutorialIndex ? StylePlate
+        : LinkStylePlate.ForTheme(LinkLevelCatalog.Get(CurrentIndex - 1).DefaultArtTheme);
     public bool Complete => UsesPrefabMap ? prefabRunner.Complete : TutorialRunner.Complete;
     public bool GateOpen => UsesPrefabMap ? prefabRunner.GateOpen : TutorialRunner.GateOpen;
     public bool ReadyForNext => Current.AutoAdvance && Time.time - (UsesPrefabMap ? prefabRunner.CompletedAt : TutorialRunner.CompletedAt) > 1.2f;
@@ -161,10 +168,10 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal bool Accepts(LinkPart part) =>
         UsesPrefabMap ? prefabRunner.Accepts(part) : TutorialRunner.Accepts(Current, part);
 
-    internal bool Step(LinkBody2D bodies, LinkTethers2D tethers, bool reel = false) =>
+    internal bool Step(LinkBody2D bodies, LinkTethers2D tethers, bool reel = false, bool interact = false) =>
         UsesPrefabMap
-            ? prefabRunner.Step(bodies, tethers, spring, reel)
-            : TutorialRunner.Step(Current, bodies, tethers, spring);
+            ? prefabRunner.Step(bodies, tethers, spring, reel, interact)
+            : TutorialRunner.Step(Current, bodies, tethers, spring, interact);
 
     internal void StoreSpring(float extension)
     {
@@ -185,12 +192,22 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
         if (UsesPrefabMap) prefabRunner.OnSpringConsumed();
     }
 
+    private string lastHint, portalHint;
+
     public string Hint(bool split)
     {
         if (IsPrologue) return Prologue.CurrentLine;
-        return UsesPrefabMap
+        if (UsesPrefabMap && !Complete && AtExitReady) return "纸洞已撕开！按 F 穿越到下一关";
+        string hint = UsesPrefabMap
             ? prefabRunner.Hint(Current, split, spring)
             : TutorialRunner.Hint(Current, split, spring);
+        // Campaign and mechanism hints still refer to the original painted frame.
+        if (hint != lastHint)
+        {
+            lastHint = hint;
+            portalHint = hint?.Replace("绿门", "传送门");
+        }
+        return portalHint;
     }
 
     private void OnDestroy()
