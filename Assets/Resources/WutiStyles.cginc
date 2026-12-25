@@ -42,24 +42,24 @@ float revSmoothstep(float hi, float lo, float x)
 float3 styleGraffitiSkyOverlay(float3 c, float2 p, float2 q, float2 cam, float2 sun, float radius, float3 accent2)
 {
     // Spray-paint mist clouds in magenta (_Accent) & vivid yellow (_Accent2)
-    float mistA = revSmoothstep(0.46, 0.06, length(p - float2(-0.34, 0.14))) * softFbm(p * 11.0 + float2(cam.x * 0.01, 0.0));
-    float mistB = revSmoothstep(0.44, 0.06, length(p - float2(0.28, 0.22))) * softFbm(p * 9.5 + float2(3.4 - cam.x * 0.008, 1.7));
+    float mistA = revSmoothstep(0.37, 0.07, length(p - float2(-0.34, 0.14))) * softFbm(p * 11.0 + float2(cam.x * 0.01, 0.0));
+    float mistB = revSmoothstep(0.36, 0.07, length(p - float2(0.28, 0.22))) * softFbm(p * 9.5 + float2(3.4 - cam.x * 0.008, 1.7));
     c = lerp(c, scarlet, saturate(mistA * 0.34));
     c = lerp(c, accent2, saturate(mistB * 0.40));
 
     // Fine spray-paint speckles across upper sky
     float2 sp = p * 44.0 + float2(cam.x * 0.14, 0.0);
     float spRnd = hash21(floor(sp));
-    float spDot = revSmoothstep(0.32, 0.10, length(frac(sp) - 0.5)) * step(0.84, spRnd) * smoothstep(0.22, 0.85, q.y);
+    float spDot = revSmoothstep(0.32, 0.10, length(frac(sp) - 0.5)) * step(0.89, spRnd) * smoothstep(0.22, 0.85, q.y);
     c = lerp(c, spRnd > 0.92 ? accent2 : scarlet, spDot * 0.52);
 
     // Paint drips hanging below the sun disc
     float dripCol = floor((sun.x + 1.0) * 34.0);
     float dripHash = hash21(float2(dripCol, 5.2));
-    float dripLen = 0.03 + 0.11 * dripHash;
+    float dripLen = 0.018 + 0.085 * dripHash;
     float inSunX = step(abs(sun.x), radius * 0.78);
-    float dripX = revSmoothstep(0.28, 0.06, abs(frac((sun.x + 1.0) * 34.0) - 0.5));
-    float dripY = step(sun.y, 0.0) * step(-radius - dripLen, sun.y) * step(0.55, dripHash);
+    float dripX = revSmoothstep(0.22, 0.12, abs(frac((sun.x + 1.0) * 34.0) - 0.5));
+    float dripY = step(sun.y, -sqrt(max(0.0, radius * radius - sun.x * sun.x)) + .003) * step(-radius - dripLen, sun.y) * step(0.55, dripHash);
     c = lerp(c, scarlet, inSunX * dripX * dripY * 0.62);
 
     // Street stencil arrows along mid horizon
@@ -269,10 +269,8 @@ float3 styleFloor(float2 uv, float2 w, float styleId, float3 accent2)
         else if (t < 0.88) col = lerp(milk, accent2, 0.45);
         else col = lerp(accent2, black, 0.32);
         if (uv.x > 0.996 || uv.x < 0.004) col = black;
-        return col;
     }
-
-    UNITY_BRANCH if (styleId > 2.5)
+    else if (styleId > 2.5)
     {
         // Collage: chunky punk halftone floor with jagged torn-paper top & alternating zine patches
         float zig = abs(frac(w.x * 1.9) - 0.5) * 0.08;
@@ -285,10 +283,8 @@ float3 styleFloor(float2 uv, float2 w, float styleId, float3 accent2)
             col = patchRnd > 0.80 ? lerp(scarlet, black, 0.25 * dots(w * 5.0, 0.32)) : lerp(milk, accent2, 0.45);
         if (t > 0.88) col = black;
         if (uv.x > 0.997 || uv.x < 0.003) col = black;
-        return col;
     }
-
-    UNITY_BRANCH if (styleId > 1.5)
+    else if (styleId > 1.5)
     {
         // Watercolor: soft paper-washed platform with translucent pink/aqua bleed & fine broken ink top line
         float n = softFbm(w * 0.9 + float2(1.4, 0.8));
@@ -296,10 +292,8 @@ float3 styleFloor(float2 uv, float2 w, float styleId, float3 accent2)
         if (t < 0.09) col = lerp(col, black, 0.82 * step(0.14, frac(w.x * 1.4)));
         if (t > 0.86) col = lerp(col, black, 0.45);
         if (uv.x > 0.996 || uv.x < 0.004) col = black;
-        return col;
     }
-
-    UNITY_BRANCH if (styleId > 0.5)
+    else if (styleId > 0.5)
     {
         // Graffiti: dark street asphalt with colorful stenciled sticker blocks & yellow/magenta paint trim
         float stripe = frac((w.x - w.y * 0.58) * 1.85);
@@ -315,75 +309,102 @@ float3 styleFloor(float2 uv, float2 w, float styleId, float3 accent2)
         if (t > 0.83) col = sr > 0.5 ? scarlet : accent2;
         if (t > 0.93) col = black;
         if (uv.x > 0.997 || uv.x < 0.003) col = black;
-        return col;
     }
-
-    // Plate 0: Print (exact original)
-    float stripe0 = frac((w.x - w.y * 0.58) * 1.85);
-    col += 0.044 * step(0.53, stripe0);
-    if (t < 0.18) col = black;
-    if (t > 0.065 && t < 0.128) col = milk;
-    if (t > 0.22 && t < 0.69) col += 0.125 * dots(w * 8.0, 0.28);
-    if (t > 0.84) col = scarlet;
-    if (t > 0.94) col = black;
-    if (uv.x > 0.997 || uv.x < 0.003) col = black;
+    else
+    {
+        // Plate 0: Print (exact original)
+        float stripe0 = frac((w.x - w.y * 0.58) * 1.85);
+        col += 0.044 * step(0.53, stripe0);
+        if (t < 0.18) col = black;
+        if (t > 0.065 && t < 0.128) col = milk;
+        if (t > 0.22 && t < 0.69) col += 0.125 * dots(w * 8.0, 0.28);
+        if (t > 0.84) col = scarlet;
+        if (t > 0.94) col = black;
+        if (uv.x > 0.997 || uv.x < 0.003) col = black;
+    }
     return col;
 }
 
 // Style-specific Gate (_Kind == 2)
 float3 styleGate(float2 uv, float2 w, float styleId, float3 accent2)
 {
+    float3 col = black;
     UNITY_BRANCH if (styleId > 3.5)
     {
         // Cyber: clean white/graphite precision barrier with fine ice-cyan horizontal bars
-        float3 col = black;
+        col = black;
         if (abs(uv.x - 0.5) < 0.36)
         {
             float bar = frac(w.y * 2.2);
             col = bar > 0.82 ? scarlet : milk;
         }
-        return col;
     }
-    UNITY_BRANCH if (styleId > 1.5 && styleId < 2.5)
+    else if (styleId > 1.5 && styleId < 2.5)
     {
         // Watercolor: soft translucent striped wash barrier
         float stripe = frac((w.y - w.x * 0.72) * 1.5);
-        float3 col = black;
+        col = black;
         if (abs(uv.x - 0.5) < 0.365)
             col = stripe > 0.48 ? lerp(milk, scarlet, 0.62) : lerp(milk, accent2, 0.35);
-        return col;
     }
-    float stripe = frac((w.y - w.x * 0.72) * 1.65);
-    float3 col = black;
-    if (abs(uv.x - 0.5) < 0.365)
-        col = stripe > 0.48 ? scarlet : (styleId > 0.5 && styleId < 1.5 ? accent2 : milk);
+    else
+    {
+        float stripe = frac((w.y - w.x * 0.72) * 1.65);
+        col = black;
+        if (abs(uv.x - 0.5) < 0.365)
+            col = stripe > 0.48 ? scarlet : (styleId > 0.5 && styleId < 1.5 ? accent2 : milk);
+    }
     return col;
 }
 
 // Style-specific Hazard (_Kind == 3)
 float3 styleHazard(float2 uv, float2 w, float styleId, float3 accent2)
 {
+    float3 col = black;
     float stripe = frac((w.x + w.y * 0.65) * 1.32);
     UNITY_BRANCH if (styleId > 3.5)
     {
         // Cyber: crisp graphite & ice-cyan warning hazard
-        float3 col = lerp(black, scarlet, 0.25 + 0.15 * step(0.5, frac(w.y * 5.0)));
+        col = lerp(black, scarlet, 0.25 + 0.15 * step(0.5, frac(w.y * 5.0)));
         if (uv.y > 0.88) col = stripe > 0.52 ? black : scarlet;
         if (uv.y > 0.977) col = black;
-        return col;
     }
-    UNITY_BRANCH if (styleId > 1.5 && styleId < 2.5)
+    else if (styleId > 1.5 && styleId < 2.5)
     {
         // Watercolor: dotless soft pink wash hazard with sketchy top rim
         float n = softFbm(w * 1.2 + float2(2.1, 0.7));
-        float3 col = lerp(milk, scarlet, 0.58 + 0.22 * n);
+        col = lerp(milk, scarlet, 0.58 + 0.22 * n);
         if (uv.y > 0.88) col = stripe > 0.52 ? lerp(col, black, 0.65) : scarlet;
         if (uv.y > 0.977) col = black;
-        return col;
     }
-    float dotMask = step(0.05, _DotScale) * dots(w * 7.0 * max(0.5, _DotScale), 0.3);
-    float3 col = lerp(scarlet, black, 0.25 * dotMask);
-    if (uv.y > 0.88) col = stripe > 0.52 ? black : (styleId > 0.5 && styleId < 1.5 ? accent2 : scarlet);
-    if (uv.y > 0.977) col = black;
+    else
+    {
+        float dotMask = step(0.05, _DotScale) * dots(w * 7.0 * max(0.5, _DotScale), 0.3);
+        col = lerp(scarlet, black, 0.25 * dotMask);
+        if (uv.y > 0.88) col = stripe > 0.52 ? black : (styleId > 0.5 && styleId < 1.5 ? accent2 : scarlet);
+        if (uv.y > 0.977) col = black;
+    }
     return col;
+}
+
+// Keep facade texture in building coordinates as the camera pans.
+float3 sprayBack(float panes)
+{
+    return lerp(lerp(black,float3(.24,.21,.30),.72),lerp(milk,_Accent2.rgb,.32),panes*.36);
+}
+
+float3 styleFacade(float3 c,float2 p,float2 town,float front,bool spray)
+{
+    if(spray){
+        float3 asphalt=lerp(black,float3(.15,.13,.21),.55);
+        float seed=hash(floor(town.x)+17);
+        float2 uv=float2(frac(town.x)-.5,town.y-.32*seed);
+        float paint=1-smoothstep(.11,.25,abs(uv.y-.43*uv.x)+.17*abs(uv.x));
+        paint*=step(.39,seed)*(.4+.6*hash21(floor(town*32)));
+        asphalt=lerp(asphalt,seed>.71 ? scarlet : _Accent2.rgb,.4*paint);
+        return lerp(c,asphalt,front*.93);
+    }
+    float2 diag=float2(town.x+town.y,town.y-town.x);
+    float halftone=dots(diag*2.25,.32);
+    return lerp(c,black,front*(.32*halftone+.10*step(.65,frac(p.y*85))));
 }

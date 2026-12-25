@@ -153,7 +153,8 @@ float3 district(float3 c,float2 p,float2 cam,float3 hue,float2 grid,float chapte
     float panes;
     float2 town=float2(p.x*10+cam.x*.18,(p.y+.22+v*.006)*7.8);
     float farWall=city(town,18+chapter,panes);
-    c=lerp(c,lerp(wash,blue,.16),farWall*(.96-.47*panes));
+    if(_Style>.5 && _Style<1.5) c=lerp(c,sprayBack(panes),farWall);
+    else c=lerp(c,lerp(wash,blue,.16),farWall*(.96-.47*panes));
     // Keep structural silhouettes paler than the player, switches and platforms.
     UNITY_BRANCH if(id==1){
         c=deco(c,left+float2(10,9),shade,milk,hatch);

@@ -36,9 +36,35 @@ internal sealed class LinkHudRenderer
         Color old = GUI.color;
         Matrix4x4 previous = GUI.matrix;
 
+        Font oldFont = label.font;
+        FontStyle oldStyle = label.fontStyle;
+        int oldSize = label.fontSize;
+        try
+        {
+            DrawCore(selected, outNow, splitView, level, joinedCount, signalFade, signalsActive, signalHovered, label, previous);
+        }
+        finally
+        {
+            label.font = oldFont;
+            label.fontStyle = oldStyle;
+            label.fontSize = oldSize;
+            GUI.color = old;
+            GUI.matrix = previous;
+        }
+    }
+
+    private void DrawCore(LinkPart selected, bool outNow, bool splitView, LinkDemoLevel2D level, int joinedCount,
+        float signalFade, bool signalsActive, bool signalHovered, GUIStyle label, Matrix4x4 previous)
+    {
+        var plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
+        var kind = plate.Kind;
+        bool cyber = kind == LinkStyleKind.Cyber;
+        bool wash = kind == LinkStyleKind.Watercolor;
+        bool print = kind == LinkStyleKind.Print;
+        label.font = style.BodyFont(kind);
         float scale = LinkUIStyle.HudScale;
         float x = (Screen.width - 896 * scale) / 2f;
-        float y = Screen.height - 157 * scale;
+        float y = Screen.height - 138 * scale;
 
         void Text(Rect r, int size, string value, Color color, float angle)
         {
@@ -62,28 +88,31 @@ internal sealed class LinkHudRenderer
 
         if (quiet)
         {
+            y = Screen.height - 157 * scale;
             Texture2D shard = style.Shard;
-            GUI.color = LinkUIStyle.Black;
+            GUI.color = plate.Ink;
             GUI.DrawTexture(new Rect(x + 55 * scale, y + 89 * scale, 786 * scale, 56 * scale), shard);
-            GUI.color = LinkUIStyle.Red;
+            GUI.color = plate.Accent;
             GUI.DrawTexture(new Rect(x + 54 * scale, y + 88 * scale, 114 * scale, 53 * scale), shard);
             label.fontStyle = FontStyle.Bold;
-            Text(new Rect(65, 94, 93, 36), 19, partName + (outNow ? " · 外" : ""), Color.white, -3);
+            Text(new Rect(65, 94, 93, 36), 19, partName + (outNow ? " · 外" : ""), print ? Color.white : plate.Paper, -3);
         }
         else
         {
-            GUI.DrawTexture(new Rect(x, y, 896 * scale, 152 * scale), style.Bubble);
+            GUI.DrawTexture(new Rect(x, y, 896 * scale, 134 * scale), style.Bubble);
             label.fontStyle = FontStyle.Bold;
             string statusTag = prologue
                 ? "拼合  " + joinedCount + " / 5"
                 : partName + (outNow ? "  /  在外" : "  /  就绪");
-            Text(new Rect(78, 8, 154, 41), 22, statusTag, Color.black, -6);
-            Text(new Rect(84, 56, 716, 43), 27, message, Color.white, -0.8f);
+            Text(new Rect(78, 5, 154, 37), 22, statusTag, print ? Color.black : plate.Ink, -6);
+            Text(new Rect(84, 49, 716, 37), 27, message, print ? Color.white : plate.Paper, -0.8f);
         }
 
         label.fontStyle = FontStyle.Normal;
         string keys = LinkTextCatalog.HudKeys(prologue, level.Prologue.IsAssembling, splitView, level.Checkpoint);
-        Text(quiet ? new Rect(177, 96, 636, 36) : new Rect(120, 94, 650, 30), 20, keys, Color.white, 0.6f);
+        bool subtle = !prologue && (level.UsesPrefabMap || level.CurrentIndex >= 4);
+        Text(quiet ? new Rect(177, 96, 636, 36) : new Rect(120, 82, 650, 28),
+            subtle ? 16 : 20, keys, LinkPalette.WithAlpha(print ? Color.white : plate.Paper, subtle ? .72f : 1f), .6f);
 
         string activeQuip = quips.ActiveText;
         if (activeQuip != null && !level.Complete && !prologue)
@@ -98,7 +127,7 @@ internal sealed class LinkHudRenderer
             float left = (quiet ? 515f : 565f) - w * 0.5f;
             left = Mathf.Clamp(left, 220f, 830f - w);
             float slideX = (1f - ease) * 140f * scale;
-            float angle = Mathf.Lerp(-8f, -3.5f, ease);
+            float angle = cyber ? 0f : Mathf.Lerp(-8f, -3.5f, ease);
 
             Rect banner = new Rect(x + left * scale + slideX, qy - 16 * scale, w * scale, 46 * scale);
             Vector2 center = banner.center;
@@ -109,12 +138,13 @@ internal sealed class LinkHudRenderer
                 * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, angle))
                 * Matrix4x4.Translate(new Vector3(-center.x, -center.y, 0f));
 
-            // Thick black border + scarlet cut-paper banner + two crisp black comic corner brackets (⌜ ⌝)
-            GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, fade);
+            label.font = style.TitleFont(kind);
+            if (wash) WashBehind(banner, plate, fade);
+            GUI.color = LinkPalette.WithAlpha(plate.Ink, fade);
             GUI.DrawTexture(new Rect(banner.x - pad, banner.y - pad, banner.width + pad * 2f, banner.height + pad * 2f), style.Shard);
-            GUI.color = LinkPalette.WithAlpha(LinkPalette.Scarlet, fade);
+            GUI.color = LinkPalette.WithAlpha(plate.Accent, fade);
             GUI.DrawTexture(banner, style.Shard);
-            DrawCornerBrackets(banner, scale, fade);
+            DrawCornerBrackets(banner, scale, fade, plate);
 
             label.fontStyle = FontStyle.Bold;
             label.fontSize = Mathf.Max(1, Mathf.RoundToInt(23 * scale));
@@ -122,7 +152,7 @@ internal sealed class LinkHudRenderer
             float measured = label.CalcSize(textContent).x;
             if (measured > banner.width - 18f * scale)
                 label.fontSize = Mathf.Max(1, Mathf.FloorToInt(label.fontSize * (banner.width - 18f * scale) / measured));
-            GUI.color = LinkPalette.WithAlpha(LinkPalette.Paper, fade);
+            GUI.color = LinkPalette.WithAlpha(cyber ? plate.Ink : plate.Paper, fade);
             GUI.Label(banner, textContent, label);
             GUI.matrix = previous;
         }
@@ -130,32 +160,59 @@ internal sealed class LinkHudRenderer
         // Top-left chapter badge with outlined big title.
         x = 13 * scale;
         y = 10 * scale;
-        GUI.color = Color.white;
-        GUI.DrawTexture(new Rect(x, y, 190 * scale, 104 * scale), style.Badge);
+        label.font = style.TitleFont(kind);
         label.fontStyle = FontStyle.Bold;
-        float outOff = 2.4f;
-        Text(new Rect(28 - outOff, 16, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
-        Text(new Rect(28 + outOff, 16, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
-        Text(new Rect(28, 16 - outOff, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
-        Text(new Rect(28, 16 + outOff, 126, 60), 39, level.Title, LinkPalette.InkDeep, -7);
-        Text(new Rect(28, 16, 126, 60), 39, level.Title, LinkPalette.Paper, -7);
-        GUI.color = LinkUIStyle.Red;
-        GUI.DrawTexture(new Rect(x + 114 * scale, y + 76 * scale, 68 * scale, 29 * scale), style.Shard);
-        Text(new Rect(116, 75, 62, 30), 18, level.BadgeText, LinkUIStyle.PaperWhite, -3);
+        if (cyber || wash)
+        {
+            Rect badge = new Rect(x, y + 6 * scale, 176 * scale, 76 * scale);
+            if (wash) WashBehind(badge, plate, 1);
+            Panel(badge, cyber ? plate.Accent : plate.Ink, plate.Paper, 1.8f * scale);
+            Text(new Rect(12, 13, 152, 60), 39, level.Title, plate.Ink, cyber ? 0 : -3);
+        }
+        else
+        {
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(x, y, 190 * scale, 104 * scale), style.Badge);
+            if (kind == LinkStyleKind.Collage)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    GUI.color = i % 2 == 0 ? plate.Ink : plate.Accent;
+                    GUI.DrawTexture(new Rect(x + (26 + i * 32) * scale, y + (25 - i * 4) * scale,
+                        35 * scale, 51 * scale), style.Shard);
+                }
+            }
+            else
+            {
+                Color shadow = print ? LinkPalette.InkDeep : plate.Ink;
+                const float off = 2.4f;
+                Text(new Rect(28 - off, 16, 126, 60), 39, level.Title, shadow, -7);
+                Text(new Rect(28 + off, 16, 126, 60), 39, level.Title, shadow, -7);
+                Text(new Rect(28, 16 - off, 126, 60), 39, level.Title, shadow, -7);
+                Text(new Rect(28, 16 + off, 126, 60), 39, level.Title, shadow, -7);
+            }
+            Text(new Rect(28, 16, 126, 60), 39, level.Title, plate.Paper, -7);
+        }
+        label.font = style.BodyFont(kind);
+        GUI.color = plate.Accent;
+        GUI.DrawTexture(new Rect(x + 114 * scale, y + 76 * scale, 68 * scale, 29 * scale),
+            cyber ? Texture2D.whiteTexture : style.Shard);
+        Text(new Rect(116, 75, 62, 30), 18, level.BadgeText, cyber ? plate.Ink : plate.Paper, cyber ? 0 : -3);
+        DrawParts(plate, scale, level, joinedCount, selected, outNow);
 
         if (level.SpringActive && !level.Complete)
         {
-            GUI.color = Color.black;
+            GUI.color = print ? Color.black : plate.Ink;
             GUI.DrawTexture(new Rect(x + 184 * scale, y + 29 * scale, 160 * scale, 40 * scale), Texture2D.whiteTexture);
-            Text(new Rect(189, 29, 150, 39), 20, level.SpringLabel, Color.white, 0);
+            Text(new Rect(189, 29, 150, 39), 20, level.SpringLabel, print ? Color.white : plate.Paper, 0);
         }
 
         if (!prologue)
         {
             x = Screen.width - 156 * scale;
-            GUI.color = LinkUIStyle.Black;
+            GUI.color = plate.Ink;
             GUI.DrawTexture(new Rect(x, y, 145 * scale, 38 * scale), style.Shard);
-            Text(new Rect(0, 0, 144, 38), 19, LinkTextCatalog.PauseHint, LinkUIStyle.PaperWhite, 0);
+            Text(new Rect(0, 0, 144, 38), 19, LinkTextCatalog.PauseHint, plate.Paper, 0);
         }
 
         if (signalFade > 0f)
@@ -165,29 +222,71 @@ internal sealed class LinkHudRenderer
             y = button.y;
             float idle = .33f + .07f * Mathf.Sin(Time.time * 2f);
             float alpha = signalsActive ? 1f : signalFade * (signalHovered ? .88f : idle);
-            Color paper = LinkUIStyle.PaperWhite;
-            Color ink = LinkUIStyle.Black;
+            Color paper = plate.Paper;
+            Color ink = plate.Ink;
             paper.a = ink.a = alpha;
             GUI.color = signalsActive ? paper : ink;
             GUI.DrawTexture(button, style.Shard);
             if (signalsActive)
             {
-                GUI.color = LinkPalette.WithAlpha(LinkPalette.Live, alpha);
+                GUI.color = LinkPalette.WithAlpha(plate.MechanismLive, alpha);
                 GUI.DrawTexture(new Rect(x + 12 * scale, y + 7 * scale, 5 * scale, 24 * scale), Texture2D.whiteTexture);
             }
             Text(new Rect(0, 0, 145, 38), 19, signalsActive ? LinkTextCatalog.SignalButtonOn : LinkTextCatalog.SignalButtonOff,
                 signalsActive ? ink : paper, 0);
         }
 
-        GUI.color = old;
     }
 
-    private static void DrawCornerBrackets(Rect banner, float scale, float alpha)
+    private void WashBehind(Rect r, LinkStylePlate plate, float fade)
+    {
+        var delta = new Vector2(r.width * .23f, -r.height * .1f);
+        style.Wash(r.center - delta, r.width * .97f, r.height * 1.65f, LinkPalette.WithAlpha(plate.Accent, fade));
+        style.Wash(r.center + delta, r.width * .93f, r.height * 1.6f, LinkPalette.WithAlpha(plate.Accent2, fade));
+    }
+
+    private static void Panel(Rect r, Color edge, Color fill, float border)
+    {
+        GUI.color = edge;
+        GUI.DrawTexture(r, Texture2D.whiteTexture);
+        GUI.color = fill;
+        GUI.DrawTexture(new Rect(r.x + border, r.y + border, r.width - border * 2, r.height - border * 2), Texture2D.whiteTexture);
+    }
+
+    private void DrawParts(LinkStylePlate plate, float s, LinkDemoLevel2D level, int joined, LinkPart selected, bool outNow)
+    {
+        bool prologue = level.IsPrologue;
+        bool cyber = plate.Kind == LinkStyleKind.Cyber;
+        Panel(new Rect(18*s, 118*s, 54*s, 62*s), cyber ? plate.Accent : plate.Ink, plate.Paper, (cyber ? 1.4f : 2f)*s);
+        GUI.color = plate.Ink;
+        GUI.DrawTexture(new Rect(43*s, 140*s, 4*s, 17*s), Texture2D.whiteTexture);
+        void Part(LinkPart part, int x, int y, int w, int h)
+        {
+            bool active = !prologue && selected == part;
+            Color fill = prologue ? LinkPalette.WithAlpha(plate.Ink, level.PrologueJoined(part, joined) ? 1f : .22f)
+                : active ? plate.Accent : LinkPalette.WithAlpha(plate.Ink, .82f);
+            Texture2D tex = part == LinkPart.Head ? style.Dot : Texture2D.whiteTexture;
+            GUI.color = fill;
+            GUI.DrawTexture(new Rect(x*s, y*s, w*s, h*s), tex);
+            if (active && outNow)
+            {
+                GUI.color = LinkPalette.WithAlpha(Color.white, .55f + .45f * Mathf.Sin(Time.time * 8f));
+                GUI.DrawTexture(new Rect((x+2)*s, (y+2)*s, (w-4)*s, (h-4)*s), tex);
+            }
+        }
+        Part(LinkPart.Head, 38, 124, 14, 14);
+        Part(LinkPart.LeftArm, 29, 141, 9, 15);
+        Part(LinkPart.RightArm, 52, 141, 9, 15);
+        Part(LinkPart.LeftLeg, 35, 159, 8, 15);
+        Part(LinkPart.RightLeg, 47, 159, 8, 15);
+    }
+
+    private static void DrawCornerBrackets(Rect banner, float scale, float alpha, LinkStylePlate plate)
     {
         float t = Mathf.Max(2f, 2.8f * scale);
         float leg = 14f * scale;
         float gap = 9f * scale;
-        GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, alpha);
+        GUI.color = LinkPalette.WithAlpha(plate.Ink, alpha);
 
         // Top-left comic accent bracket (⌜)
         float lx = banner.x - gap;
@@ -211,6 +310,7 @@ internal sealed class LinkHudRenderer
         GUIStyle label = style.Label;
         Color oldColor = GUI.color;
         Matrix4x4 oldMatrix = GUI.matrix;
+        Font oldFont = label.font;
         FontStyle oldFontStyle = label.fontStyle;
         int oldFontSize = label.fontSize;
 
@@ -219,7 +319,9 @@ internal sealed class LinkHudRenderer
             float scale = LinkUIStyle.HudScale;
             float sw = Screen.width;
             float sh = Screen.height;
-            float qAge = Mathf.Floor(Mathf.Max(0f, completeAge) * 12f) / 12f;
+            var kind = LinkStylePlate.Current?.Kind ?? LinkStyleKind.Print;
+            label.font = style.BodyFont(kind);
+            float qAge = LinkOnomatopoeia.SampleAge(kind, Mathf.Max(0f, completeAge));
             int stepIndex = Mathf.FloorToInt(Mathf.Max(0f, completeAge) * 12f);
 
             LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
@@ -257,14 +359,15 @@ internal sealed class LinkHudRenderer
             GUI.DrawTexture(tagRect, style.Shard);
             label.fontStyle = FontStyle.Bold;
             label.fontSize = Mathf.Max(1, Mathf.RoundToInt(17f * scale));
-            GUI.color = LinkPalette.WithAlpha(paper, frameAlpha);
+            Color accentText = kind == LinkStyleKind.Cyber ? ink : paper;
+            GUI.color = LinkPalette.WithAlpha(accentText, frameAlpha);
             textContent.text = ResolveClearBadge(level);
             float tagMeasured = label.CalcSize(textContent).x;
             if (tagMeasured > tagRect.width - 14f * scale)
                 label.fontSize = Mathf.Max(1, Mathf.FloorToInt(label.fontSize * (tagRect.width - 14f * scale) / tagMeasured));
             GUI.Label(tagRect, textContent, label);
 
-            // 4. Pure monochrome B&W "ドンッ!!" kakimoji punch at upper-center.
+            // 4. Universe-specific kakimoji punch at upper-center.
             if (sfx != null && qAge >= 0.06f)
             {
                 float wordAge = qAge - 0.06f;
@@ -325,7 +428,7 @@ internal sealed class LinkHudRenderer
                         bool isLast = i == count - 1;
                         bool darkTile = !isLast && (i % 2 == 1);
                         Color fill = isLast ? accent : (darkTile ? ink : paper);
-                        Color glyph = isLast ? paper : (darkTile ? paper : ink);
+                        Color glyph = isLast ? accentText : (darkTile ? paper : ink);
 
                         // Hard cut-paper drop shadow
                         GUI.color = LinkPalette.WithAlpha(ink, tileAlpha * 0.92f);
@@ -337,6 +440,7 @@ internal sealed class LinkHudRenderer
                         GUI.color = LinkPalette.WithAlpha(fill, tileAlpha);
                         GUI.DrawTexture(tile, Texture2D.whiteTexture);
 
+                        label.font = style.TitleFont(kind);
                         label.fontStyle = FontStyle.Bold;
                         label.fontSize = Mathf.Max(1, Mathf.RoundToInt(tileSize * 0.62f));
                         GUI.color = LinkPalette.WithAlpha(glyph, tileAlpha);
@@ -377,6 +481,7 @@ internal sealed class LinkHudRenderer
                 GUI.color = LinkPalette.WithAlpha(accent, ribEase);
                 GUI.DrawTexture(new Rect(ribbon.x + 26f * scale, ribbon.y + 10f * scale, 7f * scale, ribbon.height - 20f * scale), Texture2D.whiteTexture);
 
+                label.font = style.BodyFont(kind);
                 string clearMessage = ResolveClearMessage(level.Hint(false));
                 Rect textRect = new Rect(ribbon.x + 42f * scale, ribbon.y, ribbon.width - 68f * scale, ribbon.height);
                 label.fontStyle = FontStyle.Bold;
@@ -394,6 +499,7 @@ internal sealed class LinkHudRenderer
         {
             GUI.matrix = oldMatrix;
             GUI.color = oldColor;
+            label.font = oldFont;
             label.fontStyle = oldFontStyle;
             label.fontSize = oldFontSize;
         }

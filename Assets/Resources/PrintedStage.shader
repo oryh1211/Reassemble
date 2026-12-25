@@ -51,8 +51,8 @@ Shader "Wuti/PrintedStage"
     panes=wall*step(abs(x),.36)*step(y,-.13)*step(windows.x,.45)*step(windows.y,.52);
     return max(wall,max(roof,antenna));
  }
- #include "WutiCity.cginc"
  #include "WutiStyles.cginc"
+ #include "WutiCity.cginc"
  float4 sky(float2 world){
     float2 cam=_WorldSpaceCameraPos.xy;
     float2 q=(world-cam)*.5/unity_OrthoParams.xy+.5;
@@ -90,8 +90,8 @@ Shader "Wuti/PrintedStage"
             float scanBoost=step(.72,frac(q.y*135.0))*fullFx;
             cyberCol=lerp(cyberCol,lerp(milk,scarlet,.38),tensionDrive*(.18+.16*scanBoost));
         }
-        return float4(GammaToLinearSpace(cyberCol),1);
-    }
+        c=cyberCol;
+    }else{
 
     float d=length(sun);
     float angle=atan2(sun.y,sun.x+.000001);
@@ -144,8 +144,21 @@ Shader "Wuti/PrintedStage"
 
     // Independent parallax layers in both split-screen cameras.
     float3 preCity=c;
+    bool spray = _Style > .5 && _Style < 1.5;
+    bool punk = _Style > 2.5 && _Style < 3.5;
     UNITY_BRANCH if(_Chapter>=9 && _Chapter<=18){
         c=district(c,p,cam,hue,grid*max(.45,_DotScale),_Chapter);
+        // Campaign districts use bespoke landmarks and a separate parallax skyline.
+        if (spray || punk) {
+            float v=clamp((cam.y-2)*.83,-6,8);
+            float2 nearPos=float2(p.x*100+cam.x*3.7,p.y*100+22+v);
+            float2 low=float2(p.x*100+cam.x*5.3,p.y*100+33+v);
+            float frontNear=rooftops(0,nearPos,1,1,34+(_Chapter-8)*5,0).r;
+            float frontLow=rooftops(0,low*1.12,1,1,73+(_Chapter-8),0).r;
+            // Only texture the visible roof at each pixel, in its own parallax space.
+            c=styleFacade(c,p,nearPos*.08,frontNear*(1-frontLow),spray);
+            c=styleFacade(c,p,low*1.12*.08,frontLow,spray);
+        }
     }else{
     if(_Chapter==4 || _Chapter==0){
         float z=p.x+.027*cam.x;
@@ -162,11 +175,13 @@ Shader "Wuti/PrintedStage"
     float panes;
     float2 town=float2(p.x*10+cam.x*.24, (p.y+.23)*8+cam.y*.16);
     float back=city(town,18+_Chapter,panes);
-    c=lerp(c,lerp(milk,hue,.74)*.91,back*(.95-.37*panes));
+    if(spray) c=lerp(c,sprayBack(panes),back);
+    else c=lerp(c,lerp(milk,hue,.74)*.91,back*(.95-.37*panes));
     town=float2(p.x*7+cam.x*.42,(p.y+.30)*8+cam.y*.29);
     float front=city(town,41+_Chapter*3,panes);
     c=lerp(c,lerp(hue,black,.25),front*(.95-.27*panes));
-    if(_DotScale>.05) c=lerp(c,tone,.23*front*dots(grid*_DotScale,.21));
+    if(spray || punk) c=styleFacade(c,p,town,front,spray);
+    else if(_DotScale>.05) c=lerp(c,tone,.23*front*dots(grid*_DotScale,.21));
     }
     // Soften architectural silhouette into translucent pigment wash for Watercolor.
     UNITY_BRANCH if(_Style>1.5 && _Style<2.5){
@@ -198,6 +213,7 @@ Shader "Wuti/PrintedStage"
            c=lerp(c,lerp(milk,_Accent2.rgb,.45),.55);
        else
            c=black+float3(.047,.042,.048)*step(.6,frac((p.x+p.y)*21));
+    }
     }
     return float4(GammaToLinearSpace(c),1);
  }

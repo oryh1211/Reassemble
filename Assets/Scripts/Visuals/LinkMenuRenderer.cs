@@ -45,6 +45,28 @@ internal sealed class LinkMenuRenderer
         style.EnsureMenuArt();
 
         GUIStyle label = style.Label;
+        Matrix4x4 saved = GUI.matrix;
+        Color savedColor = GUI.color;
+        Font oldFont = label.font;
+        FontStyle oldStyle = label.fontStyle;
+        int oldSize = label.fontSize;
+        try
+        {
+            DrawCore(page, cursor, level, label);
+        }
+        finally
+        {
+            label.font = oldFont;
+            label.fontStyle = oldStyle;
+            label.fontSize = oldSize;
+            GUI.matrix = saved;
+            GUI.color = savedColor;
+        }
+    }
+
+    private void DrawCore(LinkPage page, int cursor, LinkDemoLevel2D level, GUIStyle label)
+    {
+        var plate = page == LinkPage.Pause ? LinkStylePlate.Current ?? LinkStylePlate.Print : LinkStylePlate.Print;
         Texture2D dot = style.Dot;
         Texture2D grain = style.Grain;
         Texture2D shard = style.Shard;
@@ -66,7 +88,7 @@ internal sealed class LinkMenuRenderer
         float cursorAnim = Mathf.Clamp01((now - cursorChangedAt) / 0.14f);
         float cursorEase = 1f - Mathf.Pow(1f - cursorAnim, 3f);
 
-        GUI.color = pause ? LinkPalette.WithAlpha(LinkPalette.Ink, .78f) : LinkUIStyle.PaperWhite;
+        GUI.color = pause ? LinkPalette.WithAlpha(plate.Ink, .78f) : plate.Paper;
         GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
         float s = LinkUIStyle.MenuScale;
         Matrix4x4 canvas = Matrix4x4.TRS(
@@ -85,6 +107,7 @@ internal sealed class LinkMenuRenderer
         {
             GUI.matrix = canvas * Matrix4x4.Translate(r.center) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, angle)) * Matrix4x4.Translate(-r.center);
             GUI.color = c;
+            label.font = size >= 29 ? style.TitleFont(plate.Kind) : style.BodyFont(plate.Kind);
             label.fontStyle = FontStyle.Bold;
             label.fontSize = size;
             GUI.Label(r, str, label);
@@ -108,8 +131,8 @@ internal sealed class LinkMenuRenderer
         {
             GUI.color = new Color(0, 0, 0, .085f);
             GUI.DrawTextureWithTexCoords(new Rect(0, 0, 1280, 720), grain, new Rect(0, 0, 112, 63));
-            Shape(new Rect(716, -310, 1080, 1420), LinkUIStyle.Black, 17);
-            Shape(new Rect(748, -310, 1080, 1420), LinkUIStyle.Red, 17);
+            Shape(new Rect(716, -310, 1080, 1420), plate.Ink, 17);
+            Shape(new Rect(748, -310, 1080, 1420), plate.Accent, 17);
             GUI.color = new Color(0, 0, 0, .15f);
             GUI.DrawTextureWithTexCoords(new Rect(928, 0, 352, 720), grain, new Rect(0, 0, 22, 45));
         }
@@ -134,30 +157,30 @@ internal sealed class LinkMenuRenderer
             float leftLegA = 42f + Mathf.Sin(step * 1.9f + 3.0f) * 3.0f;
             float rightLegA = -24f + Mathf.Sin(step * 2.2f + 4.0f) * 3.0f;
 
-            Line(torso.x + 12f, torso.y - 37f, head.x, head.y, 6, LinkUIStyle.Black);
-            Line(torso.x - 8f, torso.y - 23f, leftArm.x, leftArm.y, 6, LinkUIStyle.Black);
-            Line(torso.x + 17f, torso.y - 5f, rightArm.x, rightArm.y, 6, LinkUIStyle.Black);
-            Line(torso.x - 25f, torso.y + 43f, leftLeg.x, leftLeg.y, 6, LinkUIStyle.Black);
-            Line(torso.x - 6f, torso.y + 51f, rightLeg.x, rightLeg.y, 6, LinkUIStyle.Black);
+            Line(torso.x + 12f, torso.y - 37f, head.x, head.y, 6, plate.Ink);
+            Line(torso.x - 8f, torso.y - 23f, leftArm.x, leftArm.y, 6, plate.Ink);
+            Line(torso.x + 17f, torso.y - 5f, rightArm.x, rightArm.y, 6, plate.Ink);
+            Line(torso.x - 25f, torso.y + 43f, leftLeg.x, leftLeg.y, 6, plate.Ink);
+            Line(torso.x - 6f, torso.y + 51f, rightLeg.x, rightLeg.y, 6, plate.Ink);
 
             // Offset paper-white ghost silhouettes behind floating limbs
             void Part(Vector2 p, float w, float h, float a, bool ghost)
             {
                 if (ghost)
-                    Shape(new Rect(p.x - w / 2f + 9f, p.y - h / 2f + 7f, w, h), LinkPalette.WithAlpha(LinkPalette.Paper, 0.85f), a);
-                Shape(new Rect(p.x - w / 2f - 7, p.y - h / 2f - 7, w + 14, h + 14), LinkUIStyle.PaperWhite, a);
-                Shape(new Rect(p.x - w / 2f, p.y - h / 2f, w, h), LinkUIStyle.Black, a);
+                    Shape(new Rect(p.x - w / 2f + 9f, p.y - h / 2f + 7f, w, h), LinkPalette.WithAlpha(plate.Paper, 0.85f), a);
+                Shape(new Rect(p.x - w / 2f - 7, p.y - h / 2f - 7, w + 14, h + 14), plate.Paper, a);
+                Shape(new Rect(p.x - w / 2f, p.y - h / 2f, w, h), plate.Ink, a);
             }
 
             // Motion arcs around floating head & limbs
             void MotionArc(float cx, float cy, float len, float a)
             {
-                Shape(new Rect(cx - len * 0.5f, cy - 3.5f, len, 7f), LinkUIStyle.Black, a);
-                Shape(new Rect(cx - len * 0.44f, cy - 1.5f, len * 0.88f, 3f), LinkUIStyle.PaperWhite, a);
+                Shape(new Rect(cx - len * 0.5f, cy - 3.5f, len, 7f), plate.Ink, a);
+                Shape(new Rect(cx - len * 0.44f, cy - 1.5f, len * 0.88f, 3f), plate.Paper, a);
             }
 
-            Shape(new Rect(head.x - 79.5f, head.y - 79.5f, 159, 159), LinkUIStyle.PaperWhite, 0, dot);
-            Shape(new Rect(head.x - 68.5f, head.y - 68.5f, 137, 137), LinkUIStyle.Black, 0, dot);
+            Shape(new Rect(head.x - 79.5f, head.y - 79.5f, 159, 159), plate.Paper, 0, dot);
+            Shape(new Rect(head.x - 68.5f, head.y - 68.5f, 137, 137), plate.Ink, 0, dot);
             MotionArc(head.x - 66f, head.y - 68f, 38f, -44f);
             MotionArc(head.x + 68f, head.y + 62f, 36f, -44f);
 
@@ -171,8 +194,8 @@ internal sealed class LinkMenuRenderer
             MotionArc(rightLeg.x + 36f, rightLeg.y - 68f, 30f, 34f);
 
             // Cut-paper title frame + outlined & scarlet-offset print heading
-            Shape(new Rect(70, 75, 612, 228), LinkUIStyle.Black, -6, shard);
-            Shape(new Rect(85, 86, 579, 200), LinkUIStyle.PaperWhite, -6, shard);
+            Shape(new Rect(70, 75, 612, 228), plate.Ink, -6, shard);
+            Shape(new Rect(85, 86, 579, 200), plate.Paper, -6, shard);
             for (int i = 0; i < TitleChars.Length; i++)
             {
                 Rect r = new Rect(107 + i * 127, 116 - i * 17, 157, 180);
@@ -180,32 +203,32 @@ internal sealed class LinkMenuRenderer
                 string ch = TitleChars[i];
                 if (i == 2)
                 {
-                    Shape(new Rect(r.x + 12, r.y + 18, 137, 152), LinkUIStyle.Black, a);
-                    Shape(new Rect(r.x + 8, r.y + 14, 137, 152), LinkUIStyle.Red, a);
-                    OutlinedWord(r, ch, 116, LinkUIStyle.PaperWhite, LinkUIStyle.Black, 5f, a);
+                    Shape(new Rect(r.x + 12, r.y + 18, 137, 152), plate.Ink, a);
+                    Shape(new Rect(r.x + 8, r.y + 14, 137, 152), plate.Accent, a);
+                    OutlinedWord(r, ch, 116, plate.Paper, plate.Ink, 5f, a);
                 }
                 else
                 {
-                    Word(new Rect(r.x + 6, r.y + 7, r.width, r.height), ch, 116, LinkUIStyle.Red, a);
-                    Word(r, ch, 116, LinkUIStyle.Black, a);
+                    Word(new Rect(r.x + 6, r.y + 7, r.width, r.height), ch, 116, plate.Accent, a);
+                    Word(r, ch, 116, plate.Ink, a);
                 }
             }
-            Shape(new Rect(219, 278, 383, 49), LinkUIStyle.Black, -4, shard);
-            Word(new Rect(219, 278, 383, 49), LinkTextCatalog.TitleTagline, 23, LinkUIStyle.PaperWhite, -4);
+            Shape(new Rect(219, 278, 383, 49), plate.Ink, -4, shard);
+            Word(new Rect(219, 278, 383, 49), LinkTextCatalog.TitleTagline, 23, plate.Paper, -4);
         }
         else if (pause)
         {
-            Shape(new Rect(347, 68, 570, 126), LinkUIStyle.PaperWhite, -5, shard);
-            Word(new Rect(352, 73, 570, 126), LinkTextCatalog.PauseHeading, 64, LinkUIStyle.Red, -5);
-            Word(new Rect(347, 68, 570, 126), LinkTextCatalog.PauseHeading, 64, LinkUIStyle.Black, -5);
-            Word(new Rect(395, 558, 490, 44), level.NumberText + "   /   " + level.Title, 25, LinkUIStyle.PaperWhite);
+            Shape(new Rect(347, 68, 570, 126), plate.Paper, -5, shard);
+            Word(new Rect(352, 73, 570, 126), LinkTextCatalog.PauseHeading, 64, plate.Accent, -5);
+            Word(new Rect(347, 68, 570, 126), LinkTextCatalog.PauseHeading, 64, plate.Ink, -5);
+            Word(new Rect(395, 558, 490, 44), level.NumberText + "   /   " + level.Title, 25, plate.Paper);
         }
         else
         {
-            Shape(new Rect(65, 29, 445, 107), LinkUIStyle.Black, -4, shard);
-            OutlinedWord(new Rect(65, 29, 445, 107), LinkTextCatalog.SelectHeading, 55, LinkUIStyle.PaperWhite, LinkUIStyle.Black, 3f, -4);
+            Shape(new Rect(65, 29, 445, 107), plate.Ink, -4, shard);
+            OutlinedWord(new Rect(65, 29, 445, 107), LinkTextCatalog.SelectHeading, 55, plate.Paper, plate.Ink, 3f, -4);
             if (LinkUI.Sheets > 1)
-                Word(new Rect(840, 52, 338, 68), $"第 {LinkUI.Sheet + 1} / {LinkUI.Sheets} 页", 30, LinkUIStyle.PaperWhite);
+                Word(new Rect(840, 52, 338, 68), $"第 {LinkUI.Sheet + 1} / {LinkUI.Sheets} 页", 30, plate.Paper);
         }
 
         int menuLimit = page == LinkPage.Select ? (LinkUI.Sheets > 1 ? LinkUI.NextPageSlot + 1 : LinkUI.BackSlot + 1) : page == LinkPage.Pause ? PauseButtonCount : 2;
@@ -217,7 +240,7 @@ internal sealed class LinkMenuRenderer
             float shiftX = active ? Mathf.Lerp(-18f, 0f, cursorEase) : 0f;
             float a = active ? Mathf.Lerp(-6.5f, -4f, cursorEase) : -1f;
             Rect r = new Rect(baseRect.x + shiftX, baseRect.y, baseRect.width, baseRect.height);
-            Color fg = active ? LinkUIStyle.Black : LinkUIStyle.PaperWhite;
+            Color fg = active ? plate.Ink : plate.Paper;
 
             if (active)
             {
@@ -225,24 +248,24 @@ internal sealed class LinkMenuRenderer
                 float sweep = Mathf.Lerp(0.15f, 1f, cursorEase);
                 float wedgeW = (page == LinkPage.Select && i < LinkUI.BackSlot ? 68f : 118f) * sweep;
                 float wx = r.x - wedgeW * 0.72f;
-                Shape(new Rect(wx - 4f, r.y + 8f, wedgeW + 12f, r.height - 14f), LinkUIStyle.Black, a - 1f, shard);
-                Shape(new Rect(wx, r.y + 10f, wedgeW + 6f, r.height - 18f), LinkUIStyle.Red, a - 1f, shard);
+                Shape(new Rect(wx - 4f, r.y + 8f, wedgeW + 12f, r.height - 14f), plate.Ink, a - 1f, shard);
+                Shape(new Rect(wx, r.y + 10f, wedgeW + 6f, r.height - 18f), plate.Accent, a - 1f, shard);
                 // Crisp tapered brush speed tails trailing left
-                Shape(new Rect(wx - 26f * sweep, r.y + 22f, 44f * sweep, 7f), LinkUIStyle.Red, a - 4f);
-                Shape(new Rect(wx - 36f * sweep, r.y + r.height * 0.50f, 52f * sweep, 9f), LinkUIStyle.Black, a + 2f);
-                Shape(new Rect(wx - 32f * sweep, r.y + r.height * 0.50f, 48f * sweep, 6f), LinkUIStyle.Red, a + 2f);
-                Shape(new Rect(wx - 18f * sweep, r.y + r.height - 26f, 34f * sweep, 6f), LinkUIStyle.Red, a - 6f);
+                Shape(new Rect(wx - 26f * sweep, r.y + 22f, 44f * sweep, 7f), plate.Accent, a - 4f);
+                Shape(new Rect(wx - 36f * sweep, r.y + r.height * 0.50f, 52f * sweep, 9f), plate.Ink, a + 2f);
+                Shape(new Rect(wx - 32f * sweep, r.y + r.height * 0.50f, 48f * sweep, 6f), plate.Accent, a + 2f);
+                Shape(new Rect(wx - 18f * sweep, r.y + r.height - 26f, 34f * sweep, 6f), plate.Accent, a - 6f);
             }
 
-            Shape(new Rect(r.x - 6, r.y - 5, r.width + 12, r.height + 12), LinkUIStyle.Black, a, shard);
-            Shape(r, active ? LinkUIStyle.PaperWhite : LinkUIStyle.Black, a, shard);
+            Shape(new Rect(r.x - 6, r.y - 5, r.width + 12, r.height + 12), plate.Ink, a, shard);
+            Shape(r, active ? plate.Paper : plate.Ink, a, shard);
             if (active)
-                Shape(new Rect(r.x + r.width - 74f, r.y + r.height - 16f, 70f, 9f), LinkUIStyle.Red, a - 2f);
+                Shape(new Rect(r.x + r.width - 74f, r.y + r.height - 16f, 70f, 9f), plate.Accent, a - 2f);
 
             if (page == LinkPage.Select && i < LinkUI.BackSlot)
             {
                 LinkLevelSpec spec = LinkLevelCatalog.GetSelectable(i + 10 * LinkUI.Sheet);
-                Word(new Rect(r.x + 10, r.y, 50, r.height), spec.NumberText, 34, active ? LinkUIStyle.Red : LinkUIStyle.PaperWhite, a);
+                Word(new Rect(r.x + 10, r.y, 50, r.height), spec.NumberText, 34, active ? plate.Accent : plate.Paper, a);
                 Word(new Rect(r.x + 59, r.y, 144, r.height), spec.Title, 29, fg, a);
             }
             else
@@ -254,24 +277,24 @@ internal sealed class LinkMenuRenderer
 
         if (!pause)
         {
-            Shape(new Rect(0, 681, 1280, 45), LinkUIStyle.Black);
+            Shape(new Rect(0, 681, 1280, 45), plate.Ink);
             Word(new Rect(20, 681, 1240, 39),
-                LinkTextCatalog.MenuFooterBase + (page == LinkPage.Title ? "游戏中暂停" : "返回"), 18, LinkUIStyle.PaperWhite);
+                LinkTextCatalog.MenuFooterBase + (page == LinkPage.Title ? "游戏中暂停" : "返回"), 18, plate.Paper);
         }
         else
         {
-            Word(new Rect(340, 616, 600, 42), LinkTextCatalog.PauseFooter, 21, LinkUIStyle.PaperWhite);
+            Word(new Rect(340, 616, 600, 42), LinkTextCatalog.PauseFooter, 21, plate.Paper);
         }
 
         GUI.color = tint;
         GUI.matrix = original;
 
-        // Floating monochrome Japanese SFX `フワッ` near the floating title head (drawn in screen pixels).
+        // Floating SFX near the floating title head (drawn in screen pixels).
         if (page == LinkPage.Title && sfx != null)
         {
             Vector2 canvasOrigin = new Vector2((Screen.width - 1280f * s) * 0.5f, (Screen.height - 720f * s) * 0.5f);
             Vector2 fuwaPos = canvasOrigin + new Vector2(892f * s, 136f * s);
-            sfx.DrawFloatingTitleWord(style, fuwaPos, s, now);
+            sfx.DrawFloatingTitleWord(style, fuwaPos, s, now, plate.Kind);
         }
     }
 }

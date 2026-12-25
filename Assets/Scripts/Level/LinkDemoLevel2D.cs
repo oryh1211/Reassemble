@@ -22,6 +22,18 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     private LinkStageMaterials stageMaterials;
     private LinkLevelSpec current;
     private LinkStylePlate lastAppliedPlate;
+    private LinkStyleKind? lastUniverseKind;
+
+    private LinkTethers2D prologueParts;
+
+    internal bool PrologueJoined(LinkPart part, int joinedCount) =>
+        prologueParts != null ? !prologueParts.IsOut(part) : (int)part < joinedCount;
+
+    private void OnDisable()
+    {
+        lastUniverseKind = null;
+        prologueParts = null;
+    }
     private LinkCampaignMap lastAppliedMap;
     private bool lastAppliedUsesPrefab;
 
@@ -89,6 +101,12 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal void SyncVisualTheme(LinkStylePlate plate, bool force = false)
     {
         plate ??= StylePlate;
+        if (plate != null && isActiveAndEnabled)
+        {
+            if (lastUniverseKind.HasValue && lastUniverseKind.Value != plate.Kind)
+                LinkPrintPass.TriggerTear();
+            lastUniverseKind = plate.Kind;
+        }
         LinkCampaignMap activeMap = UsesPrefabMap ? Map : null;
         if (!force && lastAppliedPlate == plate && lastAppliedUsesPrefab == UsesPrefabMap && lastAppliedMap == activeMap)
             return;
@@ -123,6 +141,7 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal void ResetAttempt(LinkBody2D bodies, LinkTethers2D tethers, float headRopeLength, float limbRopeLength, bool fresh)
     {
         prefabRunner.EndAttempt(fresh);
+        prologueParts = IsPrologue ? tethers : null;
         if (UsesPrefabMap)
         {
             prefabRunner.Reset(Current, gameObject.scene, gameObject, bodies, spring, stageMaterials);

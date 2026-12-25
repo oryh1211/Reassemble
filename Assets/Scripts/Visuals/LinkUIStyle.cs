@@ -8,14 +8,28 @@ internal sealed class LinkUIStyle
     internal static readonly Color Black = LinkPalette.Ink;
     internal static readonly Color Red = LinkPalette.Scarlet;
 
-    private Font font;
+    private readonly Font[] titleFonts = new Font[5], bodyFonts = new Font[5], sfxFonts = new Font[5];
+    private readonly List<Font> ownedDynamicFonts = new List<Font>();
+    private Font collageAltFont;
     private GUIStyle label;
-    private Texture2D badge, bubble, dot, grain, shard;
+    private Texture2D dot, grain, shard;
+    private readonly Texture2D[] badges = new Texture2D[5], bubbles = new Texture2D[5];
 
-    internal Font Font => font;
+    internal Font Font => BodyFont(LinkStylePlate.Current?.Kind ?? LinkStyleKind.Print);
+    internal Font TitleFont(LinkStyleKind kind) => titleFonts[(int)kind];
+    internal Font BodyFont(LinkStyleKind kind) => bodyFonts[(int)kind];
+    internal Font SfxFont(LinkStyleKind kind) => sfxFonts[(int)kind];
+    internal Font CollageAltFont => collageAltFont;
     internal GUIStyle Label => label;
-    internal Texture2D Badge => badge ? badge : (badge = Paper(190, 104, true));
-    internal Texture2D Bubble => bubble ? bubble : (bubble = Paper(896, 152, false));
+    internal Texture2D Badge => Sheet(badges, true);
+    internal Texture2D Bubble => Sheet(bubbles, false);
+    private static Texture2D Sheet(Texture2D[] sheets, bool corner)
+    {
+        var plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
+        int i = (int)plate.Kind;
+        if (!sheets[i]) sheets[i] = Paper(corner ? 190 : 896, corner ? 104 : 152, corner, plate);
+        return sheets[i];
+    }
     internal Texture2D Dot { get { EnsureMenuArt(); return dot; } }
     internal Texture2D Grain { get { EnsureMenuArt(); return grain; } }
     internal Texture2D Shard { get { EnsureMenuArt(); return shard; } }
@@ -27,22 +41,98 @@ internal sealed class LinkUIStyle
     {
         if (label != null) return;
 
+        var installed = new HashSet<string>(Font.GetOSInstalledFontNames(), System.StringComparer.OrdinalIgnoreCase);
+        Font TryOsFont(params string[] names)
+        {
+            var available = new List<string>();
+            foreach (string name in names)
+                if (installed.Contains(name)) available.Add(name);
+            if (available.Count == 0) return null;
+            Font created = Font.CreateDynamicFontFromOSFont(available.ToArray(), 28);
+            if (created) ownedDynamicFonts.Add(created);
+            return created;
+        }
+
+        Font Load(string name) => Resources.Load<Font>("Fonts/" + name);
+        bool Covers(Font f, string chars)
+        {
+            if (!f) return false;
+            foreach (char c in chars)
+                if (!f.HasCharacter(c)) return false;
+            return true;
+        }
+
+        const string bodyChars = "五体投地关卡头左右手腿拼合暂停就绪";
+        Font baseFont = Load("Body");
+        if (!Covers(baseFont, bodyChars))
+        {
+            baseFont = null;
 #if UNITY_EDITOR
-        // EditorTextSettings retains IMGUI fonts across Play Mode reloads.
-        font = UnityEditor.AssetDatabase.LoadAssetAtPath<Font>("Assets/Editor/Microsoft YaHei UI.fontsettings");
-#else
-        font = Font.CreateDynamicFontFromOSFont(
-            new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "PingFang SC", "Noto Sans CJK SC" }, 28);
+            baseFont = UnityEditor.AssetDatabase.LoadAssetAtPath<Font>("Assets/Editor/Microsoft YaHei UI.fontsettings");
 #endif
+            if (!baseFont) baseFont = TryOsFont("Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "PingFang SC",
+                "Noto Sans CJK SC", "Source Han Sans SC", "Arial Unicode MS");
+        }
+        baseFont ??= GUI.skin.font ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        for (int i = 0; i < 5; i++)
+            titleFonts[i] = bodyFonts[i] = sfxFonts[i] = baseFont;
+
+        Font Title(Font candidate) => Covers(candidate, bodyChars) ? candidate : baseFont;
+        Font Sfx(Font candidate, LinkStyleKind kind)
+        {
+            if (!candidate || !candidate.dynamic) return null;
+            if (kind == LinkStyleKind.Watercolor && (!candidate.HasCharacter('ぱ') || !candidate.HasCharacter('っ')))
+                return null;
+            for (int i = 0; i <= (int)LinkSfxEvent.Clear; i++)
+                if (!Covers(candidate, LinkOnomatopoeia.ResolveText(kind, (LinkSfxEvent)i))) return null;
+            return candidate;
+        }
+
+        Font Japanese(Font candidate, LinkStyleKind kind)
+        {
+            Font result = Sfx(candidate, kind);
+            if (result) return result;
+            foreach (string family in new[] { "Yu Mincho", "MS PMincho", "Meiryo", "Microsoft YaHei UI",
+                "KaiTi", "Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans CJK SC" })
+            {
+                result = Sfx(TryOsFont(family), kind);
+                if (result) return result;
+            }
+            return baseFont;
+        }
+        titleFonts[0] = Title(Load("Print_Title"));
+        sfxFonts[0] = Sfx(Load("Print_Sfx"), LinkStyleKind.Print) ?? Japanese(baseFont, LinkStyleKind.Print);
+        titleFonts[1] = Title(Load("Graffiti_Title") ?? TryOsFont("SimHei", "Microsoft YaHei UI"));
+        Font spray = Sfx(Load("Graffiti_Sfx"), LinkStyleKind.Graffiti);
+        sfxFonts[1] = spray ?? TryOsFont("Impact", "Arial Black", "SimHei") ?? baseFont;
+        Font wash = Load("Watercolor_Title");
+        bodyFonts[2] = titleFonts[2] = Title(wash ?? TryOsFont("KaiTi", "STKaiti", "FangSong", "Yu Mincho", "MS PMincho"));
+        sfxFonts[2] = Japanese(wash, LinkStyleKind.Watercolor);
+        sfxFonts[3] = Sfx(spray, LinkStyleKind.Collage) ?? TryOsFont("Impact", "Arial Black") ?? baseFont;
+        collageAltFont = Sfx(Load("Collage_Alt"), LinkStyleKind.Collage) ?? TryOsFont("SimSun", "Georgia", "Times New Roman") ?? baseFont;
+        titleFonts[4] = Title(Load("Cyber_Title"));
+        sfxFonts[4] = Sfx(Load("Cyber_Sfx"), LinkStyleKind.Cyber)
+            ?? TryOsFont("Consolas", "Bahnschrift", "Segoe UI Semibold", "Arial") ?? baseFont;
         label = new GUIStyle(GUI.skin.label)
         {
-            font = font,
+            font = baseFont,
             alignment = TextAnchor.MiddleCenter,
             padding = new RectOffset(),
             wordWrap = false,
             clipping = TextClipping.Clip
         };
         label.normal.textColor = Color.white;
+    }
+
+    internal void Wash(Vector2 center, float width, float height, Color pigment)
+    {
+        GUI.color = LinkPalette.WithAlpha(pigment, pigment.a * .052f);
+        for (int i = 0; i < 6; i++)
+        {
+            float f = 1f - i * .095f;
+            GUI.DrawTexture(new Rect(center.x - width * f * .5f, center.y - height * f * .5f,
+                width * f, height * f), Dot);
+        }
     }
 
     internal void EnsureMenuArt()
@@ -65,7 +155,7 @@ internal sealed class LinkUIStyle
     }
 
     // Bake the cut-paper silhouettes once at double resolution.
-    private static Texture2D Paper(int width, int height, bool corner)
+    private static Texture2D Paper(int width, int height, bool corner, LinkStylePlate plate)
     {
         int w = width * 2, h = height * 2;
         var pixels = new Color32[w * h];
@@ -90,7 +180,8 @@ internal sealed class LinkUIStyle
                 }
             }
         }
-        Color32 ink = LinkPalette.InkDeep, white = Color.white;
+        Color32 ink = plate.Kind == LinkStyleKind.Print ? LinkPalette.InkDeep : plate.Ink;
+        Color32 white = plate.Kind == LinkStyleKind.Print ? Color.white : plate.Paper;
         if (corner)
         {
             Fill(ink, 2, 36, 30, 14, 65, 19, 92, 8, 121, 13, 179, 0, 166, 46, 188, 42, 154, 81, 111, 87, 96, 78, 35, 101, 41, 83, 9, 90, 15, 61);
@@ -117,12 +208,15 @@ internal sealed class LinkUIStyle
     internal void Dispose()
     {
         if (label != null) label.font = null;
-        if (badge) Object.Destroy(badge);
-        if (bubble) Object.Destroy(bubble);
-#if !UNITY_EDITOR
-        if (font) Object.Destroy(font);
-#endif
-        font = null;
+        foreach (var sheet in badges) if (sheet) Object.Destroy(sheet);
+        foreach (var sheet in bubbles) if (sheet) Object.Destroy(sheet);
+        foreach (Font created in ownedDynamicFonts)
+            if (created) Object.Destroy(created);
+        ownedDynamicFonts.Clear();
+        label = null;
+        collageAltFont = null;
+        for (int i = 0; i < 5; i++)
+            titleFonts[i] = bodyFonts[i] = sfxFonts[i] = null;
         if (dot) Object.Destroy(dot);
         if (grain) Object.Destroy(grain);
         if (shard) Object.Destroy(shard);
