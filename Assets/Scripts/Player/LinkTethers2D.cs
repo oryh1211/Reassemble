@@ -21,12 +21,17 @@ internal sealed class LinkTethers2D
         public DistanceJoint2D Limit;
         public Vector2 Size;
         public float? SavedRopeLength;
+        public bool Reeling;
+        public Vector2 ReelSeat;
+        public bool PlateRecall;
+        public bool ReelThroughWalls;
     }
 
     private readonly LinkBody2D bodies;
     private readonly Part[] parts = new Part[Count];
     private readonly List<LinkPart> launchedLimbs = new List<LinkPart>(Count - 1);
     private readonly LinkPart[] reelTargets = new LinkPart[Count - 1];
+    private readonly List<Collider2D> closedGates = new List<Collider2D>(8);
 
     public LinkTethers2D(LinkBody2D bodies, Transform root, PhysicsMaterial2D material)
     {
@@ -87,7 +92,19 @@ internal sealed class LinkTethers2D
     public Vector2 Size(LinkPart kind) => parts[(int)kind].Size;
     public bool IsPinned(LinkPart kind) => parts[(int)kind].Body.bodyType != RigidbodyType2D.Dynamic;
     public bool IsRecallTrigger(LinkPart kind) => parts[(int)kind].Collider.isTrigger;
-    public void SetRecallTrigger(LinkPart kind, bool enabled) => parts[(int)kind].Collider.isTrigger = enabled;
+    public void SetRecallTrigger(LinkPart kind, bool enabled)
+    {
+        Part part = parts[(int)kind];
+        part.PlateRecall = enabled;
+        part.Collider.isTrigger = enabled;
+    }
+
+    private static void ClearRecall(Part part)
+    {
+        part.PlateRecall = part.Reeling = part.ReelThroughWalls = false;
+        part.Collider.isTrigger = false;
+    }
+
     public float GetRopeLength(LinkPart kind) => parts[(int)kind].Limit.distance;
     public void SetRopeLength(LinkPart kind, float length) => parts[(int)kind].Limit.distance = length;
 
@@ -96,6 +113,7 @@ internal sealed class LinkTethers2D
         Part part = parts[(int)kind];
         if (!part.Body.simulated || part.Body.bodyType != RigidbodyType2D.Dynamic)
             return false;
+        ClearRecall(part);
         part.Body.linearVelocity = Vector2.zero;
         part.Body.angularVelocity = 0f;
         part.Body.bodyType = RigidbodyType2D.Kinematic;
@@ -141,13 +159,84 @@ internal sealed class LinkTethers2D
             head.Body.linearVelocity = new Vector2(horizontalSpeed, head.Body.linearVelocity.y);
     }
 
-    public void EnableRecallTriggerForRange(LinkPart first, LinkPart last)
+    internal void AddClosedGate(Collider2D gate)
     {
-        for (int index = (int)first; index <= (int)last; index++)
+        if (!gate) return;
+        if (!closedGates.Contains(gate)) closedGates.Add(gate);
+    }
+
+    internal void RemoveClosedGate(Collider2D gate)
+    {
+        if (!closedGates.Remove(gate)) return;
+        foreach (var part in parts)
+            RestorePair(gate, part);
+    }
+
+    private static void RestorePair(Collider2D gate, Part part)
+    {
+        if (gate && gate.isActiveAndEnabled && part.Body.simulated &&
+            Physics2D.GetIgnoreCollision(gate, part.Collider))
+            Physics2D.IgnoreCollision(gate, part.Collider, false);
+    }
+
+    private static bool CanCrossGate(Bounds bounds, Vector2 seat, Vector2 position, Vector2 velocity)
+    {
+        // Only motion normal to the gate matters. A gate between the two ends must
+        // always let a recall start, even while the projectile is still braking.
+        int axis = bounds.size.x <= bounds.size.y ? 0 : 1;
+        float center = bounds.center[axis];
+        float offset = position[axis] - center;
+        if ((seat[axis] - center) * offset <= 0f) return true;
+        return velocity[axis] * offset >= 0f || velocity[axis] * (seat[axis] - position[axis]) > 0f;
+    }
+
+    private bool OverlapsTerrain(Part part)
+    {
+        return part.Collider is CircleCollider2D circle
+            ? bodies.CircleBlocked(part.Body.position, circle.radius)
+            : bodies.BoxBlocked(part.Body.position, part.Size, part.Body.rotation);
+    }
+
+    internal void SyncGateCollisions()
+    {
+        foreach (var part in parts)
         {
-            LinkPart kind = (LinkPart)index;
-            if (IsOut(kind) && !IsPinned(kind))
-                SetRecallTrigger(kind, true);
+            if (!part.Body.simulated) continue;
+            bool movable = part.Body.bodyType == RigidbodyType2D.Dynamic;
+            Vector2 position = part.Body.position;
+            Vector2 velocity = part.Body.linearVelocity;
+            Vector2 toSeat = part.ReelSeat - position;
+            // Reject outgoing throws using world motion along the main return axis.
+            int axis = Mathf.Abs(toSeat.x) >= Mathf.Abs(toSeat.y) ? 0 : 1;
+            bool wallPass = part.Reeling && part.ReelThroughWalls && velocity[axis] * toSeat[axis] >= 0f;
+            Bounds sweep = default;
+            if (wallPass)
+            {
+                sweep = part.Collider.bounds;
+                Vector2 travel = velocity * Time.fixedDeltaTime;
+                sweep.center += (Vector3)(travel * 0.5f);
+                sweep.Expand(new Vector3(Mathf.Abs(travel.x), Mathf.Abs(travel.y), 0f));
+                sweep.Expand(2f * Physics2D.defaultContactOffset);
+            }
+            foreach (var gate in closedGates)
+            {
+                if (!gate || !gate.isActiveAndEnabled) continue;
+                bool ignored = Physics2D.GetIgnoreCollision(gate, part.Collider);
+                Bounds bounds = gate.bounds;
+                bool crossing = part.Reeling && CanCrossGate(bounds, part.ReelSeat, position, velocity);
+                // A global trigger would bypass a solid gate even with IgnoreCollision off.
+                if (wallPass && !crossing && sweep.Intersects(bounds)) wallPass = false;
+                // Only extend an existing pass through this particular doorway.
+                bool pass = movable && (part.PlateRecall || crossing ||
+                    (ignored && gate.Distance(part.Collider).isOverlapped));
+                if (pass != ignored)
+                    Physics2D.IgnoreCollision(gate, part.Collider, pass);
+            }
+            // Releasing a manual recall inside terrain must not cause a separation impulse.
+            bool trigger = movable && (part.PlateRecall || wallPass ||
+                (part.Collider.isTrigger && OverlapsTerrain(part)));
+            if (part.Collider.isTrigger != trigger) part.Collider.isTrigger = trigger;
+            part.Reeling = part.ReelThroughWalls = false;
         }
     }
 
@@ -240,6 +329,8 @@ internal sealed class LinkTethers2D
         part.Body.position = center;
         part.Body.rotation = rotation;
         part.Body.simulated = true;
+        ClearRecall(part);
+        foreach (var gate in closedGates) RestorePair(gate, part);
         part.Limit.connectedBody = owner;
         part.Limit.connectedAnchor = mount;
         part.Limit.distance = length;
@@ -251,12 +342,17 @@ internal sealed class LinkTethers2D
         return true;
     }
 
-    public void ReelLimbs(float speed, int? owner = null)
+    public void ReelLimbs(float speed, int? owner = null, LinkPart? throughWallsUntil = null)
     {
         // Select the targets before reeling, since docking a limb removes it from the launch order.
         int count = CollectLimbReelTargets(launchedLimbs, bodies.Form, owner, reelTargets);
         for (int index = 0; index < count; index++)
-            Reel(reelTargets[index], speed);
+        {
+            LinkPart target = reelTargets[index];
+            Reel(target, speed);
+            Part part = parts[(int)target];
+            part.ReelThroughWalls = part.Reeling && throughWallsUntil.HasValue && target <= throughWallsUntil.Value;
+        }
     }
 
     internal static int CollectLimbReelTargets(IReadOnlyList<LinkPart> launched,
@@ -282,7 +378,7 @@ internal sealed class LinkTethers2D
     public void Reel(LinkPart kind, float speed)
     {
         Part part = parts[(int)kind];
-        if (!part.Body.simulated)
+        if (!part.Body.simulated || IsPinned(kind))
             return;
 
         Rigidbody2D owner = bodies.Body(Owner(kind));
@@ -297,6 +393,8 @@ internal sealed class LinkTethers2D
             return;
         }
 
+        part.Reeling = true;
+        part.ReelSeat = seat;
         Vector2 targetVelocity = owner.linearVelocity + toSeat.normalized * speed;
         Vector2 acceleration = Vector2.ClampMagnitude((targetVelocity - part.Body.linearVelocity) * 12f, 65f);
         part.Body.AddForce(acceleration * part.Body.mass);
@@ -348,12 +446,15 @@ internal sealed class LinkTethers2D
     {
         for (int index = 0; index < parts.Length; index++)
             Dock((LinkPart)index);
+        closedGates.Clear();
         RefreshMounts();
     }
 
     private void Dock(LinkPart kind)
     {
         Part part = parts[(int)kind];
+        ClearRecall(part);
+        foreach (var gate in closedGates) RestorePair(gate, part);
         part.Limit.enabled = false;
         if (part.SavedRopeLength.HasValue)
         {
@@ -365,7 +466,6 @@ internal sealed class LinkTethers2D
         if (part.Body.simulated)
             part.Body.linearVelocity = Vector2.zero;
         part.Body.simulated = false;
-        if (part.Collider.isTrigger) part.Collider.isTrigger = false;
         part.Body.gravityScale = 1f;
         if (kind == LinkPart.Head)
             bodies.SetHeadSeated(true);

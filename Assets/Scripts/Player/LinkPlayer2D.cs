@@ -309,6 +309,13 @@ public sealed class LinkPlayer2D : MonoBehaviour
         EditorRouteDriver?.Invoke(this);
 #endif
         if (!flow.IsPlaying) return;
+        StepPlayer();
+        // Include pressure-plate recalls, new throws and owner-filtered reels before physics.
+        tethers.SyncGateCollisions();
+    }
+
+    private void StepPlayer()
+    {
         if (demoLevel && demoLevel.IsPrologue)
         {
             StepPrologue();
@@ -454,16 +461,16 @@ public sealed class LinkPlayer2D : MonoBehaviour
 
     private void ReelParts()
     {
-        if (demoLevel && demoLevel.CanReelThroughWalls)
-            tethers.EnableRecallTriggerForRange(LinkPart.LeftArm,
-                demoLevel.Penalty == LinkRestriction.NoHands ? LinkPart.RightLeg : LinkPart.RightArm);
+        LinkPart? throughWallsUntil = demoLevel && demoLevel.CanReelThroughWalls
+            ? (demoLevel.Penalty == LinkRestriction.NoHands ? LinkPart.RightLeg : LinkPart.RightArm)
+            : null;
         bool reelHead = selected == LinkPart.Head && !tethers.HeadSeated;
         if (!bodies.IsSplit || !cameraRig.SupportsSplitView)
         {
             if (reelHead)
                 tethers.Reel(LinkPart.Head, reelSpeed);
             else
-                tethers.ReelLimbs(reelSpeed);
+                tethers.ReelLimbs(reelSpeed, throughWallsUntil: throughWallsUntil);
             return;
         }
 
@@ -471,7 +478,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
         if (!owner.HasValue)
             return;
 
-        tethers.ReelLimbs(reelSpeed, owner.Value);
+        tethers.ReelLimbs(reelSpeed, owner.Value, throughWallsUntil);
         if (reelHead && tethers.Owner(LinkPart.Head) == owner.Value)
             tethers.Reel(LinkPart.Head, reelSpeed);
     }

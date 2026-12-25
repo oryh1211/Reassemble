@@ -239,19 +239,13 @@ internal static class LinkGateController
             if (occupied) return;
         }
 
+        // Restore pairs before disabling the collider. Reel targets are known later this tick.
+        if (open && !item.active && !item.latch)
+            tethers.RemoveClosedGate(item.zone);
         if (open != item.active)
             Apply(item, open);
-
-        // Tethers may return through closed non-latched bars.
         if (!open && !item.latch)
-        {
-            for (int i = 0; i < LinkTethers2D.Count; i++)
-            {
-                var part = (LinkPart)i;
-                if (tethers.IsOut(part))
-                    Physics2D.IgnoreCollision(item.zone, tethers.ProjectileCollider(part));
-            }
-        }
+            tethers.AddClosedGate(item.zone);
     }
 }
 
