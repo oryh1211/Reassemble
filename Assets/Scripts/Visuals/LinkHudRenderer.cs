@@ -459,9 +459,9 @@ internal sealed class LinkHudRenderer
                 float ribEase = 1f - Mathf.Pow(1f - ribT, 3f);
                 float slideY = (1f - ribEase) * 34f * scale;
 
-                float ribW = Mathf.Min(sw - (inset * 2f + 24f * scale), 620f * scale);
+                float ribW = Mathf.Min(sw - (inset * 2f + 24f * scale), 760f * scale);
                 float ribH = 52f * scale;
-                Rect ribbon = new Rect((sw - ribW) * 0.5f, sh - inset - ribH - 14f * scale + slideY, ribW, ribH);
+                Rect ribbon = new Rect((sw - ribW) * 0.5f, sh - inset - ribH - 34f * scale + slideY, ribW, ribH);
                 Vector2 center = ribbon.center;
                 float border = Mathf.Max(2.5f, 4f * scale);
 
@@ -493,6 +493,23 @@ internal sealed class LinkHudRenderer
                 GUI.color = LinkPalette.WithAlpha(ink, ribEase);
                 GUI.Label(textRect, textContent, label);
                 GUI.matrix = oldMatrix;
+            }
+
+            if (completeAge >= 0.35f)
+            {
+                float age = completeAge - 0.35f;
+                float alpha = Mathf.Clamp01(age / 0.16f) * (0.78f + 0.22f * Mathf.Sin(age * 4.5f));
+                label.font = style.BodyFont(kind);
+                textContent.text = level.HasMoreCompleteLines ? LinkTextCatalog.ClearPromptContinue
+                    : level.CanAdvanceOnAnyKey ? LinkTextCatalog.ClearPromptNext : LinkTextCatalog.ClearPromptRestart;
+                label.fontStyle = FontStyle.Bold;
+                label.fontSize = Mathf.Max(1, Mathf.RoundToInt(16f * scale));
+                float width = label.CalcSize(textContent).x + 24f * scale;
+                Rect prompt = new Rect((sw - width) * 0.5f, sh - inset - 24f * scale, width, 24f * scale);
+                GUI.color = LinkPalette.WithAlpha(paper, alpha);
+                GUI.DrawTexture(prompt, Texture2D.whiteTexture);
+                GUI.color = LinkPalette.WithAlpha(ink, alpha);
+                GUI.Label(prompt, textContent, label);
             }
         }
         finally

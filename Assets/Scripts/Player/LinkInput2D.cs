@@ -42,6 +42,7 @@ internal struct LinkInputFrame
 internal struct LinkMenuInputFrame
 {
     public bool Escape;
+    public bool AnyKey;
     public bool Confirm;
     public bool Click;
     public bool ReelHeld;
@@ -135,6 +136,7 @@ internal static class LinkInput2D
         if (keys != null)
         {
             frame.Escape = keys.escapeKey.wasPressedThisFrame;
+            frame.AnyKey = keys.anyKey.wasPressedThisFrame && !keys.escapeKey.wasPressedThisFrame;
             frame.Confirm = keys.enterKey.wasPressedThisFrame || keys.numpadEnterKey.wasPressedThisFrame || keys.spaceKey.wasPressedThisFrame;
             frame.Reset = keys.rKey.wasPressedThisFrame;
             if (keys.pageUpKey.wasPressedThisFrame) frame.PageDelta = -1;
@@ -147,11 +149,13 @@ internal static class LinkInput2D
         if (mouse != null)
         {
             frame.Click = mouse.leftButton.wasPressedThisFrame;
+            frame.AnyKey |= mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame;
             frame.ReelHeld = mouse.rightButton.isPressed;
             frame.Pointer = mouse.position.ReadValue();
         }
 #elif ENABLE_LEGACY_INPUT_MANAGER
         frame.Escape = Input.GetKeyDown(KeyCode.Escape);
+        frame.AnyKey = Input.anyKeyDown && !Input.GetKeyDown(KeyCode.Escape);
         frame.Confirm = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space);
         frame.Reset = Input.GetKeyDown(KeyCode.R);
         if (Input.GetKeyDown(KeyCode.PageUp)) frame.PageDelta = -1;

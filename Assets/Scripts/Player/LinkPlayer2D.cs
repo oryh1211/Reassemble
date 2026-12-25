@@ -200,7 +200,7 @@ public sealed class LinkPlayer2D : MonoBehaviour
                 StopRouteTesting();
 #endif
             },
-            HandlePrologueMenuInput);
+            HandlePlayMenuInput);
         Vector2 spawn = transform.position;
         viewRoot = new GameObject("Player artwork").transform;
         viewRoot.SetParent(runtimeRoot, false);
@@ -241,10 +241,33 @@ public sealed class LinkPlayer2D : MonoBehaviour
         Render(0);
     }
 
+    private bool HandlePlayMenuInput(LinkMenuInputFrame menu)
+    {
+        if (!demoLevel) return false;
+        if (demoLevel.IsPrologue) return HandlePrologueMenuInput(menu);
+        if (!demoLevel.Complete) return false;
+#if UNITY_EDITOR
+        if (IsRouteTesting) return true;
+#endif
+        if (completeAge < 0.35f) return true;
+
+        bool advancePressed = menu.AnyKey || menu.Click || menu.Confirm;
+        if (demoLevel.HasMoreCompleteLines)
+        {
+            if (advancePressed || menu.Reset) demoLevel.TryAdvanceCompleteLine();
+        }
+        else if (menu.Reset || (demoLevel.CanAdvanceOnAnyKey && advancePressed))
+        {
+            input = default;
+            ClearActions();
+            demoLevel.Advance();
+            ResetPlayer();
+        }
+        return true;
+    }
+
     private bool HandlePrologueMenuInput(LinkMenuInputFrame menu)
     {
-        if (!demoLevel || !demoLevel.IsPrologue)
-            return false;
 #if UNITY_EDITOR
         if (IsRouteTesting) return true;
 #endif
@@ -323,11 +346,13 @@ public sealed class LinkPlayer2D : MonoBehaviour
         }
         if (demoLevel != null && demoLevel.Complete)
         {
-            if (reset || interact || demoLevel.ReadyForNext)
+#if UNITY_EDITOR
+            if (IsRouteTesting && demoLevel.ReadyForNext)
             {
                 demoLevel.Advance();
                 ResetPlayer();
             }
+#endif
             ClearActions();
             return;
         }

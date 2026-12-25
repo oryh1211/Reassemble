@@ -80,6 +80,28 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal LinkStylePlate PreviousStylePlate => CurrentIndex <= LinkLevelCatalog.FirstTutorialIndex ? StylePlate
         : LinkStylePlate.ForTheme(LinkLevelCatalog.Get(CurrentIndex - 1).DefaultArtTheme);
     public bool Complete => UsesPrefabMap ? prefabRunner.Complete : TutorialRunner.Complete;
+    private int completeLineIndex;
+    internal bool HasMoreCompleteLines => Complete && Current.CompleteMessages != null
+        && completeLineIndex + 1 < Current.CompleteMessages.Length;
+    internal bool CanAdvanceOnAnyKey => Complete && Current.AutoAdvance;
+    internal string ActiveCompleteMessage
+    {
+        get
+        {
+            string[] lines = Current.CompleteMessages;
+            return lines != null && lines.Length > 0
+                ? lines[Mathf.Clamp(completeLineIndex, 0, lines.Length - 1)]
+                : Current.CompleteMessage;
+        }
+    }
+
+    internal bool TryAdvanceCompleteLine()
+    {
+        if (!HasMoreCompleteLines) return false;
+        completeLineIndex++;
+        return true;
+    }
+
     public bool GateOpen => UsesPrefabMap ? prefabRunner.GateOpen : TutorialRunner.GateOpen;
     public bool ReadyForNext => Current.AutoAdvance && Time.time - (UsesPrefabMap ? prefabRunner.CompletedAt : TutorialRunner.CompletedAt) > 1.2f;
     internal bool Hit => UsesPrefabMap ? prefabRunner.Hit : TutorialRunner.Hit;
@@ -101,7 +123,11 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     internal Vector2 Target => UsesPrefabMap ? prefabRunner.Target : TutorialRunner.Target(Current);
 
     internal void SetMaterialPalette(LinkStageMaterials materials) => stageMaterials = materials;
-    internal void SelectLevel(int index) => current = LinkLevelCatalog.Get(index);
+    internal void SelectLevel(int index)
+    {
+        completeLineIndex = 0;
+        current = LinkLevelCatalog.Get(index);
+    }
     internal void Advance() => SelectLevel(Current.NextIndex);
     internal bool IsFallen(LinkBody2D bodies) => !IsPrologue && !UsesPrefabMap && bodies.Fallen;
 
@@ -139,6 +165,7 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
 
     internal void ResetLevel()
     {
+        completeLineIndex = 0;
         LinkStylePlate plate = StylePlate;
         LinkStylePlate.SetCurrent(plate);
         TutorialRunner.Reset(Current, spring);
@@ -147,6 +174,7 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
 
     internal void ResetAttempt(LinkBody2D bodies, LinkTethers2D tethers, float headRopeLength, float limbRopeLength, bool fresh)
     {
+        completeLineIndex = 0;
         prefabRunner.EndAttempt(fresh);
         prologueParts = IsPrologue ? tethers : null;
         if (UsesPrefabMap)
@@ -197,7 +225,8 @@ public sealed class LinkDemoLevel2D : MonoBehaviour
     public string Hint(bool split)
     {
         if (IsPrologue) return Prologue.CurrentLine;
-        if (UsesPrefabMap && !Complete && AtExitReady) return "纸洞已撕开！按 F 穿越到下一关";
+        if (Complete) return ActiveCompleteMessage;
+        if (UsesPrefabMap && AtExitReady) return "纸洞已撕开！按 F 穿越到下一关";
         string hint = UsesPrefabMap
             ? prefabRunner.Hint(Current, split, spring)
             : TutorialRunner.Hint(Current, split, spring);
