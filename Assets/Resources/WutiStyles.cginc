@@ -38,118 +38,270 @@ float revSmoothstep(float hi, float lo, float x)
     return 1.0 - smoothstep(lo, hi, x);
 }
 
-// Plate 1: Graffiti — street spray speckles, magenta/yellow mist bursts, and dripping paint streaks.
-float3 styleGraffitiSkyOverlay(float3 c, float2 p, float2 q, float2 cam, float2 sun, float radius, float3 accent2)
+// Two octaves, shared by the broad wash and its pigment edges.
+float fastFbm2(float2 p)
 {
-    // Spray-paint mist clouds in magenta (_Accent) & vivid yellow (_Accent2)
-    float mistA = revSmoothstep(0.37, 0.07, length(p - float2(-0.34, 0.14))) * softFbm(p * 11.0 + float2(cam.x * 0.01, 0.0));
-    float mistB = revSmoothstep(0.36, 0.07, length(p - float2(0.28, 0.22))) * softFbm(p * 9.5 + float2(3.4 - cam.x * 0.008, 1.7));
-    c = lerp(c, scarlet, saturate(mistA * 0.34));
-    c = lerp(c, accent2, saturate(mistB * 0.40));
-
-    // Fine spray-paint speckles across upper sky
-    float2 sp = p * 44.0 + float2(cam.x * 0.14, 0.0);
-    float spRnd = hash21(floor(sp));
-    float spDot = revSmoothstep(0.32, 0.10, length(frac(sp) - 0.5)) * step(0.89, spRnd) * smoothstep(0.22, 0.85, q.y);
-    c = lerp(c, spRnd > 0.92 ? accent2 : scarlet, spDot * 0.52);
-
-    // Paint drips hanging below the sun disc
-    float dripCol = floor((sun.x + 1.0) * 34.0);
-    float dripHash = hash21(float2(dripCol, 5.2));
-    float dripLen = 0.018 + 0.085 * dripHash;
-    float inSunX = step(abs(sun.x), radius * 0.78);
-    float dripX = revSmoothstep(0.22, 0.12, abs(frac((sun.x + 1.0) * 34.0) - 0.5));
-    float dripY = step(sun.y, -sqrt(max(0.0, radius * radius - sun.x * sun.x)) + .003) * step(-radius - dripLen, sun.y) * step(0.55, dripHash);
-    c = lerp(c, scarlet, inSunX * dripX * dripY * 0.62);
-
-    // Street stencil arrows along mid horizon
-    float2 arrowP = float2(frac(p.x * 2.4 + cam.x * 0.04) - 0.5, p.y + 0.12);
-    float shaft = box(arrowP, float2(0.11, 0.009));
-    float headA = box(float2(arrowP.x - 0.09, arrowP.y - 0.02 + (arrowP.x - 0.09) * 0.7), float2(0.035, 0.007));
-    float headB = box(float2(arrowP.x - 0.09, arrowP.y + 0.02 - (arrowP.x - 0.09) * 0.7), float2(0.035, 0.007));
-    float arrow = saturate(shaft + headA + headB) * step(0.18, abs(p.x + 0.1));
-    c = lerp(c, accent2, arrow * 0.45);
-    return c;
+    return .68*valueNoise(p)+.32*valueNoise(p*2.06+float2(7.3,4.1));
 }
 
-// Plate 2: Watercolor (Gwen Earth-65) — wet-on-wet flowing pink/aqua/warm washes, zero halftone, sketchy softness.
-float3 styleWatercolorSky(float2 p, float2 q, float2 cam, float2 sun, float radius, float3 hue, float3 accent2)
+// Distances are in screen heights. Keep the same world-space scroll rate at any zoom.
+float skyScroll(float camX)
 {
-    float drift = sin(_Time.y * 0.35) * 0.04;
-    float n1 = softFbm(p * 3.2 + float2(cam.x * 0.015 + drift, 1.2));
-    float n2 = softFbm(p * 4.4 + float2(-cam.x * 0.012 - drift, 5.7));
-    float n3 = softFbm(p * 6.5 + float2(cam.x * 0.02, 9.1));
-
-    // Luminous paper base with soft translucent washes
-    float3 c = lerp(milk, lerp(milk, hue, 0.45), smoothstep(0.10, 0.92, q.y));
-
-    float pinkMask = smoothstep(0.36, 0.76, n1 + (0.45 - p.x) * 0.28 + (q.y - 0.35) * 0.32);
-    float aquaMask = smoothstep(0.38, 0.78, n2 + (p.x + 0.25) * 0.26 + (q.y - 0.28) * 0.25);
-    float warmMask = smoothstep(0.46, 0.80, n3 + (0.45 - abs(p.x)) * 0.20) * revSmoothstep(0.75, 0.15, q.y);
-
-    // Pigment bleed + subtle darker wet-edge ring around wash boundaries
-    float pinkRim = smoothstep(0.34, 0.43, n1 + (0.45 - p.x) * 0.28) * (1.0 - smoothstep(0.45, 0.56, n1 + (0.45 - p.x) * 0.28));
-    float aquaRim = smoothstep(0.36, 0.45, n2 + (p.x + 0.25) * 0.26) * (1.0 - smoothstep(0.47, 0.58, n2 + (p.x + 0.25) * 0.26));
-
-    c = lerp(c, lerp(milk, scarlet, 0.52), pinkMask * 0.58);
-    c = lerp(c, lerp(milk, accent2, 0.54), aquaMask * 0.56);
-    c = lerp(c, lerp(milk, float3(1.0, 0.84, 0.50), 0.55), warmMask * 0.42);
-    c = lerp(c, scarlet * 0.88, pinkRim * 0.22);
-    c = lerp(c, accent2 * 0.85, aquaRim * 0.22);
-
-    // Delicate hand-sketched sun ring (broken fine ink line, soft pale wash inside)
-    float d = length(sun);
-    float sunAngle = atan2(sun.y, sun.x + 0.0001);
-    float broken = step(0.18, frac(sunAngle * 1.9 + 0.3));
-    if (d < radius)
-        c = lerp(c, milk, 0.55 + 0.15 * n3);
-    float sunOutline = revSmoothstep(0.0055, 0.0012, abs(d - radius)) * broken;
-    c = lerp(c, black, sunOutline * 0.55);
-
-    // Soft paper tooth texture
-    c = lerp(c, milk, (n3 - 0.5) * 0.06);
-    return c;
+    return camX*.5/max(.001,unity_OrthoParams.y);
 }
 
-// Plate 3: Collage (Spider-Punk) — coarse dots, jagged scissor-torn diagonal newsprint/ink/scarlet bands & xerox grain.
-float3 styleCollageSky(float2 p, float2 q, float2 cam, float2 sun, float radius, float2 grid, float3 accent2)
+// One column per drop. The last few pixels widen into a round bead.
+float paintDrop(float column, float down, float reach, float softness)
 {
-    // Subtle 1s/mixed xerox grain flicker
-    float flick = floor(_Time.y * 12.0);
-    float grain = hash21(floor(p * 140.0) + float2(flick * 0.37, flick * 0.19));
-    float3 newsprint = lerp(milk, accent2, 0.22);
+    float h=hash21(float2(floor(column),7.1));
+    float tip=reach*(.08+.92*h*h);
+    float w=.048+.126*frac(h*18.3);
+    float2 v=float2(abs(frac(column)-.5),down-tip);
+    float d=min(max(v.x-w,v.y),length(v)-1.5*w);
+    return revSmoothstep(softness,-softness,d)*smoothstep(-.15,0,down);
+}
 
-    // Diagonal jagged scissor-cut paper strips across the sky
-    float zigA = abs(frac((q.x * 18.0 + q.y * 6.0)) - 0.5) * 0.028;
-    float zigB = abs(frac((q.x * 14.0 - q.y * 5.0)) - 0.5) * 0.024;
-    float tear1 = q.y - 0.36 * q.x - 0.56 + zigA;
-    float tear2 = q.y - 0.36 * q.x - 0.45 + zigB;
-
-    float3 c = newsprint;
-    // Chunky oversized halftone dots
-    float bigDots = dots(grid * _DotScale, 0.31);
-    c = lerp(c, black, bigDots * 0.16);
-
-    // Middle dark ink torn strip with white paper-tear border
-    if (tear2 > 0.0 && tear1 <= 0.0)
-    {
-        bool paperEdge = tear2 < 0.018 || tear1 > -0.018;
-        c = paperEdge ? milk : lerp(black, newsprint, 0.12 * bigDots);
+// G1. The hard parapet edge also separates the two pixel workloads.
+float3 styleGraffitiWallSky(float2 p,float2 fullQ,bool isInset,float viewportHeight,float scroll,float drive)
+{
+    float3 yellow=_Accent2.rgb;
+    UNITY_BRANCH if(p.y>-.02){
+        float3 c=lerp(float3(232,224,206),float3(244,239,226),saturate(p.y*2))/255.;
+        float u=(p.x+.12*scroll)*5;
+        float h=hash21(float2(floor(u),13));
+        float x=frac(u)-.5, y=p.y-.015-.075*h;
+        float mill=step(y,0);
+        mill=max(mill,box(float2(x+.29,y-.04),float2(.039,.05))*step(.42,h));
+        float tankX=abs(x-.19);
+        float tank=max(step(tankX,.111)*step(.045,y)*step(y,.115-.21*tankX),
+                       step(abs(tankX-.075),.009)*step(y,.05));
+        c=lerp(c,float3(168,162,152)/255.,max(mill,tank*step(h,.36)));
+        UNITY_BRANCH if(!isInset && fullQ.y>.61){
+            float2 edge=float2(min(fullQ.x,1-fullQ.x),1-fullQ.y);
+            float2 r=edge*float2(2.28,3.9);
+            float mist=1-dot(r,r)+.87*(fastFbm2(fullQ*float2(13,9))-.5);
+            float dust=hash21(floor(fullQ*float2(860,480)));
+            float reach=(10+3*drive)*min(1,1.43*viewportHeight);
+            float drips=paintDrop(fullQ.x*72,edge.y*40,reach,.026);
+            float cover=max(smoothstep(.04,.82,mist),drips*revSmoothstep(.39,.19,edge.x));
+            cover=max(cover,step(.966,dust)*smoothstep(-.5,.25,mist));
+            c=lerp(c,lerp(scarlet,yellow,step(.5,fullQ.x)),cover);
+        }
+        return c;
     }
-    // Upper scarlet zine halftone strip
-    if (tear1 > 0.0)
-    {
-        bool paperEdge = tear1 < 0.018;
-        c = paperEdge ? milk : lerp(scarlet, black, 0.30 * dots(grid * 0.52, 0.33));
+
+    else {
+        float wx=p.x+.32*scroll;
+        float2 brick=float2(wx*4,p.y*12);
+        brick.x+=frac(floor(brick.y)*.5);
+        float grain=hash21(floor(float2(wx,p.y)*420));
+        float3 c=lerp(float3(23,21,34),float3(35,32,48),saturate(1+p.y*2))/255.;
+        c+=.023*(grain-.5)+.018*hash21(floor(brick))-.024*step(.98,max(frac(brick.x),frac(brick.y)));
+
+        float u=wx-.51*p.y;
+        float zig=abs(frac(u*2.35+.23*abs(frac(u*1.28)-.5))-.5);
+        float band=abs(p.y+.385-.54*zig+.058*(frac(u*1.75)-.5));
+        float slash=abs(frac(u*3.1+p.y*.92)-.5)*.32+.11*abs(p.y+.245);
+        float dist=min(band-.043,slash-.049)+.016*(grain-.5);
+        float mask=smoothstep(-.49,-.38,p.y)*revSmoothstep(-.058,-.105,p.y);
+        float3 paint=lerp(float3(.098,.827,.902),scarlet,step(band-.006,slash));
+        paint=lerp(paint,yellow,step(.81,frac(u*3.1+p.y*.92+.21)));
+        c=lerp(c,black,mask*revSmoothstep(.028,.012,dist));
+        c=lerp(c,paint,mask*(.42+.16*grain)*revSmoothstep(.009,-.005,dist));
+
+        float2 a=float2(frac(wx*1.42)-.5,p.y+.17);
+        a.y-=a.x*.21;
+        float arrow=max(box(a,float2(.092,.009)),step(abs(abs(a.y)+a.x-.1),.014)*step(.047,a.x)*step(a.x,.11));
+        c=lerp(c,milk,.62*arrow);
+        float2 s=float2(frac(wx*2.62)-.5,p.y+.437);
+        s.y+=s.x*.065;
+        float label=box(s,float2(.072,.021));
+        float id=frac(floor(wx*2.62)*.39+.43);
+        c=lerp(c,id<.33?yellow:id<.66?scarlet:milk,label*.78);
+        c=lerp(c,black,label*step(.63,frac(s.y*170))*step(abs(s.x),.05));
+        if(p.y>-.053) c=p.y<-.045?black:float3(.28,.26,.33)+.052*grain+.105*step(-.026,p.y);
+        return c;
+    }
+}
+
+// W4B. Pigment follows its source layer, including below the awning hem.
+float3 styleWatercolorNycSky(float2 p,float2 q,float scroll,float drive)
+{
+    float emo=saturate(drive*1.15);
+    float3 paper=float3(255,246,236)/255.;
+    float3 rose=lerp(float3(255,102,164),float3(255,64,158),emo)/255.;
+    float3 violet=lerp(float3(134,116,230),float3(142,104,245),emo)/255.;
+    float3 gold=lerp(float3(255,227,196),float3(255,200,132),emo)/255.;
+    float3 lake=lerp(float3(86,212,204)/255.,violet,emo);
+    float wx=p.x+.28*scroll;
+    float farX=p.x+.12*scroll;
+    float n=fastFbm2(float2(farX,p.y)*3.8);
+    float fiber=hash21(floor(p*570))-.5;
+    float bloom=n+.19*p.x;
+    float3 dye=lerp(lake,rose,smoothstep(.28,.73,bloom+.16*emo));
+    float backrun=revSmoothstep(.032,.003,abs(n-.48));
+    float3 c=lerp(paper,dye,.22+.45*n+.31*emo);
+    c=lerp(c,gold,saturate(.72-abs(p.x)*1.5-abs(p.y-.07)+.35*(n-.5)));
+    c=lerp(c,float3(1,.957,.894),.54*smoothstep(.32,.59,p.y+.13*n));
+    c-=.052*backrun;
+
+    float y=q.y+.012*(n-.5)+.003*fiber;
+    float u=farX*6.5;
+    float h=hash21(float2(floor(u),4));
+    float dx=abs(frac(u)-.5);
+    float roof=.43+.31*h+.05*step(dx,.32)+.042*step(dx,.18)+.122*step(dx,.025)*step(.64,h);
+    float tower=revSmoothstep(.009,-.009,max(y-roof,(dx-.46)*.15));
+    float trail=paintDrop(farX*22,(roof-.14-y)*22,2+6*emo,.1);
+    float3 tint=lerp(violet,gold,.52*h);
+    c=lerp(c,tint,tower*(.35+.23*n)*smoothstep(.29,.61,y));
+    c=lerp(c,lerp(lake,rose,emo),trail*tower*(.12+.29*emo));
+    c=lerp(c,gold,.41*revSmoothstep(.23,.01,abs(y-.42)));
+
+    // Skip the entire storefront and reflection pass above the tallest facade.
+    UNITY_BRANCH if(y<.595){
+        float shop=wx*3;
+        float seed=hash21(float2(floor(shop),3));
+        float x=(frac(shop)-.5)/3;
+        float3 facade=lerp(lake,rose,smoothstep(.22,.76,seed+.14*emo));
+        float top=.38+.2*seed;
+        float wall=revSmoothstep(.011,-.008,y-top);
+        float2 pane=abs(frac(float2(shop*4,y*12))-.5);
+        float glass=revSmoothstep(.32,.19,max(pane.x,pane.y));
+        c=lerp(c,facade,wall*(.33+.29*n+.18*emo));
+        c=lerp(c,violet,wall*glass*.27);
+        float hem=.258+.043*seed;
+        float2 arch=float2(x*7.2,(y-hem)*11);
+        float awning=revSmoothstep(1.09,.94,dot(arch,arch))*smoothstep(-.011,.001,y-hem);
+        float stripe=smoothstep(.21,.35,abs(frac(shop*11)-.5));
+        c=lerp(c,lerp(facade,paper,.53*stripe),awning*.87);
+
+        // A quarter-circle neck joins the pole and the hanging lantern.
+        float2 pole=float2(frac(wx*1.5)/1.5-.15,y-.404);
+        float2 arc=pole-float2(.089,0);
+        float lamp=max(step(abs(pole.x),.004)*step(pole.y,0),
+                       step(abs(length(arc)-.089),.004)*step(0,pole.y)*step(arc.x,0));
+        float2 signalPos=pole-float2(.022,-.071);
+        float2 news=pole+float2(.061,.22);
+        float hardware=max(lamp,max(box(signalPos,float2(.023,.035)),box(news,float2(.033,.047))));
+        c=lerp(c,lerp(violet,lake,.4)*.69,.79*hardware);
+        float light=max(revSmoothstep(.018,.009,length(signalPos)),
+                        revSmoothstep(.031,.011,length(arc-float2(0,.089))));
+        c=lerp(c,float3(1,.91,.65),max(light,box(news-float2(0,.018),float2(.025,.014))*.7));
+
+        float start=abs(signalPos.x)<.024?.298:abs(x)<.139?hem:top;
+        float drip=paintDrop(wx*22,(start-y)*22,2.4+4.8*emo,.085);
+        float thin=paintDrop(wx*46,(start-y)*46,3+9*emo,.072);
+        float3 wet=lerp(facade*.91,lerp(rose,violet,thin),emo);
+        c=lerp(c,wet,max(drip,.82*thin)*(.44+.46*emo));
+        if(q.y<.14){
+            float ripple=frac(y*63+.18*n);
+            float streak=smoothstep(.1,.88,frac(wx*12+.28*ripple));
+            float3 reflection=lerp(lerp(lake,rose,.28+.46*streak),facade,.42);
+            c=lerp(c,lerp(paper,reflection,.42+.28*n+.12*ripple),revSmoothstep(.14,.11,q.y));
+        }
+    }
+    return c+.036*fiber;
+}
+
+// C3B. Roof height includes the conical tank. Cut edge and ink shadow
+// use the same profile without fetching another column.
+float3 xeroxLayer(float3 c,float wx,float y,float nearLayer,float grit,float screenDot)
+{
+    float scale=lerp(7,5,nearLayer);
+    float u=wx*scale;
+    float id=floor(u), x=frac(u)-.5;
+    float h=hash21(float2(id,5+nearLayer));
+    float baseY=lerp(.44+.26*h,.26+.22*h,nearLayer);
+    float roofY=baseY+.042*step(abs(x),.34)*step(nearLayer,.5);
+    // Project the same analytical silhouette right and down, without texture taps.
+    float shadowY=baseY+.119*step(.61,h)*step(abs(x+.105-.014*scale),.139);
+    float tankX=abs(x+.105);
+    float tank=step(.61,h)*step(tankX,.139);
+    roofY+=tank*(.119-.21*tankX);
+    float rel=y-baseY;
+    float2 pane=abs(frac(float2(u*4,y*14))-.5);
+    float windows=step(max(pane.x,pane.y),.331)*step(.039,min(pane.x,pane.y))*step(rel,-.032);
+    float brick=step(.88,frac(y*89));
+    float trim=step(abs(rel+.018),.01);
+    float tone=.61+.25*h-.11*brick-.62*windows-.47*trim-.24*step(.35,x);
+    float stair=abs(frac(y*7)-.5)*2;
+    float ladder=step(abs(x-.13),.22)*step(rel,-.037)*
+        max(step(abs(stair-(x+.09)*2.27),.047),max(step(.94,frac(y*14)),step(.19,abs(x-.13))));
+    tone=lerp(tone,.053,ladder*nearLayer);
+    if(rel>.042*(1-nearLayer) && tank>.5)
+        tone=rel<.029+.042*(1-nearLayer) && abs(tankX-.092)>.017?.93:.21+.18*step(.052,tankX);
+
+    // Four out of every ten near cells form a suspension span.
+    float span=frac(u*.1+.2)*2;
+    UNITY_BRANCH if(nearLayer>.5 && span<.8){
+        float b=abs(span-.4);
+        float mast=abs(b-.255);
+        float cable=b<.255?.29+3.32*b*b:.506-1.33*(b-.255);
+        roofY=max(cable,.546*step(mast,.023));
+        float sb=abs(span-.414);
+        shadowY=max(sb<.255?.29+3.32*sb*sb:.506-1.33*(sb-.255),.546*step(abs(sb-.255),.023));
+        float wire=max(step(abs(y-cable),.007),step(abs(frac(span*32)-.5),.043)*step(y,cable));
+        float steel=step(mast,.023)*max(step(.011,mast),step(.77,frac(y*17)));
+        float deck=step(abs(y-.21),.012);
+        float truss=step(abs(y-.178),.027)*step(abs(y-.156-.094*abs(frac(span*13)-.5)),.005);
+        float struts=max(max(wire,steel),max(deck,truss));
+        tone=y<.151?.29+.14*brick:lerp(.91,.062,struts);
     }
 
-    // Punk paper-cut halftone sun disc
-    float d = length(sun);
-    if (d < radius + 0.014) c = milk;
-    if (d < radius) c = lerp(milk, black, 0.26 * dots(grid * 0.62, 0.30));
+    float edge=y-roofY+.012*(grit-.5);
+    float rim=lerp(.011,.022,nearLayer);
+    float gray=step(.48,tone+.44*(grit-.5)-.24*screenDot)*.65+.23*tone+.055;
+    gray=lerp(.53+.44*gray,gray,nearLayer);
+    float3 photo=edge>0?float3(1,.992,.963):gray.xxx;
+    float shadow=step(y+.011,shadowY+rim)*nearLayer;
+    c=lerp(c,black,shadow);
+    return lerp(c,photo,step(edge,rim));
+}
 
-    // Xerox dust speckles
-    c = lerp(c, black, step(0.955, grain) * 0.28);
+float3 styleCollagePhotoSky(float2 p,float2 q,float2 fullQ,bool isInset,float scroll,float drive,float fullFx)
+{
+    float tick=floor(_Time.y*12)*fullFx;
+    float2 jitter=(hash21(float2(tick,3))-.5)*float2(.002,.001)*fullFx;
+    float grit=hash21(floor((p+jitter)*540));
+    float screenDot=dots((p+jitter)*69,.23+.084*drive);
+    float3 c=float3(231,224,206)/255.+(.095+.065*drive)*(grit-.5)-.065*screenDot;
+    c-=step(.98-.022*drive,grit)*.22;
+    float wx=p.x+.36*scroll;
+    UNITY_BRANCH if(q.y<.89)
+        c=xeroxLayer(c,p.x+.18*scroll,q.y,0,grit,screenDot);
+    UNITY_BRANCH if(q.y<.63)
+        c=xeroxLayer(c,wx,q.y,1,grit,screenDot);
+
+    float2 seam=float2(frac((wx-.4)*.5+.5)*2-1,q.y-.273);
+    float2 tape=float2(seam.x+.48*seam.y,seam.y-.48*seam.x);
+    float tear=.006*abs(frac(tape.y*135)-.5);
+    c=lerp(c,float3(230,214,172)/255.,.78*box(tape,float2(.135+tear,.039)));
+
+    UNITY_BRANCH if(!isInset && fullQ.y>.63){
+        float2 e=float2(min(fullQ.x,1-fullQ.x),1-fullQ.y);
+        float dust=hash21(floor(fullQ*float2(900,510)));
+        float cut=e.y+e.x*1.12-.244-.062*drive;
+        cut+=.027*(dust-.5)+.058*(abs(frac(e.x*23+fullQ.x*3)-.5)-.25);
+        float dotsRed=dots((fullQ+jitter)*float2(83,47),.29+.072*drive);
+        float3 red=scarlet*float3(.960,.907,1.13);
+        if(cut<.025) c=cut>.014?black:cut>0?1:lerp(red,black,.42*dotsRed+.11*dust);
+
+        // Two pasted letters on the left, one reversed Z on the right.
+        float side=step(.5,fullQ.x);
+        float index=step(.166,e.x)*(1-side)+2*side;
+        float2 a=float2((e.x-.135-.06*step(.5,index)*(1-side))*1.78,.093-e.y);
+        a.x*=1-2*side;
+        float tilt=index==1?-.18:.24;
+        a+=float2(a.y,-a.x)*tilt;
+        if(box(a,float2(.046,.057))>.5){
+            float2 v=a/float2(.034,.045);
+            float glyph=step(abs(abs(v.x)-abs(v.y)),.33);
+            if(index==0) glyph=max(step(v.x,-.49),step(-.22,v.y)*(1-box(v-float2(0,.39),float2(.47,.205))));
+            if(index==2) glyph=max(step(.61,abs(v.y)),step(abs(v.x-v.y),.32));
+            glyph*=box(v,float2(1,1));
+            c=lerp(black,milk,index==0?1-glyph:glyph);
+        }
+    }
     return c;
 }
 
@@ -391,20 +543,4 @@ float3 styleHazard(float2 uv, float2 w, float styleId, float3 accent2)
 float3 sprayBack(float panes)
 {
     return lerp(lerp(black,float3(.24,.21,.30),.72),lerp(milk,_Accent2.rgb,.32),panes*.36);
-}
-
-float3 styleFacade(float3 c,float2 p,float2 town,float front,bool spray)
-{
-    if(spray){
-        float3 asphalt=lerp(black,float3(.15,.13,.21),.55);
-        float seed=hash(floor(town.x)+17);
-        float2 uv=float2(frac(town.x)-.5,town.y-.32*seed);
-        float paint=1-smoothstep(.11,.25,abs(uv.y-.43*uv.x)+.17*abs(uv.x));
-        paint*=step(.39,seed)*(.4+.6*hash21(floor(town*32)));
-        asphalt=lerp(asphalt,seed>.71 ? scarlet : _Accent2.rgb,.4*paint);
-        return lerp(c,asphalt,front*.93);
-    }
-    float2 diag=float2(town.x+town.y,town.y-town.x);
-    float halftone=dots(diag*2.25,.32);
-    return lerp(c,black,front*(.32*halftone+.10*step(.65,frac(p.y*85))));
 }
