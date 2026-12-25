@@ -3,10 +3,13 @@ using UnityEngine;
 internal sealed class LinkSplitCamera2D
 {
     private static readonly Rect Full = new Rect(0f, 0f, 1f, 1f);
+    private static readonly int SkyViewportId = Shader.PropertyToID("_LinkSkyViewport");
+    private static readonly Vector4 FullViewport = new Vector4(0f, 0f, 1f, 1f);
     private readonly Camera primary;
     private readonly Camera secondary;
     private readonly LinkPrintPass primaryPass, secondaryPass;
     private readonly bool ownsPrimaryPass;
+    private bool subscribedPreCull;
     private readonly bool follow;
     private readonly float duration;
     private readonly float viewSize;
@@ -40,6 +43,9 @@ internal sealed class LinkSplitCamera2D
         }
         if (primary == null)
             return;
+
+        Camera.onPreCull += OnCameraPreCull;
+        subscribedPreCull = true;
 
         primaryPass = primary.GetComponent<LinkPrintPass>();
         if (!primaryPass)
@@ -288,9 +294,13 @@ internal sealed class LinkSplitCamera2D
 
         try
         {
+            LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
+            Color ink = plate.Ink;
+            Color paper = plate.Paper;
+
             if (headView)
             {
-                DrawInsetFrame(secondary.pixelRect, scale);
+                DrawInsetFrame(secondary.pixelRect, scale, ink, paper);
                 return;
             }
 
@@ -304,17 +314,17 @@ internal sealed class LinkSplitCamera2D
             if (layout == LinkForm.Waist)
             {
                 float splitY = (1f - primary.rect.yMin) * Screen.height;
-                DrawGutterBar(new Vector2(Screen.width * 0.5f, splitY), Screen.width + 16f, outer, inner, 0f, horizontal: true);
+                DrawGutterBar(new Vector2(Screen.width * 0.5f, splitY), Screen.width + 16f, outer, inner, 0f, horizontal: true, ink, paper);
                 if (uiStyle != null && wasOpening && openingAge < NarrationDuration && progress > 0.25f)
-                    DrawNarration(uiStyle, new Vector2(18f * scale, splitY + 14f * scale), scale);
+                    DrawNarration(uiStyle, new Vector2(18f * scale, splitY + 14f * scale), scale, ink, paper);
             }
             else
             {
                 float splitX = primary.rect.xMax * Screen.width;
                 float span = Mathf.Sqrt(Screen.width * Screen.width + Screen.height * Screen.height) + outer * 2f;
                 // Mask the straight viewport seam under the slanted ink frame so no sliver bleeds past the gutter.
-                DrawVerticalSeamMask(splitX, outer, Tilt);
-                DrawGutterBar(new Vector2(splitX, Screen.height * 0.5f), span, outer, inner, Tilt, horizontal: false);
+                DrawVerticalSeamMask(splitX, outer, Tilt, ink);
+                DrawGutterBar(new Vector2(splitX, Screen.height * 0.5f), span, outer, inner, Tilt, horizontal: false, ink, paper);
                 if (uiStyle != null && wasOpening && openingAge < NarrationDuration && progress > 0.25f)
                 {
                     float topY = 20f * scale;
@@ -322,7 +332,7 @@ internal sealed class LinkSplitCamera2D
                     float maxRight = Screen.width - 172f * scale;
                     float boxW = 152f * scale;
                     float leftX = Mathf.Min(splitX + slantAtTop + outer * 0.5f + 12f * scale, maxRight - boxW);
-                    DrawNarration(uiStyle, new Vector2(Mathf.Max(splitX + outer * 0.5f + 6f * scale, leftX), topY), scale);
+                    DrawNarration(uiStyle, new Vector2(Mathf.Max(splitX + outer * 0.5f + 6f * scale, leftX), topY), scale, ink, paper);
                 }
             }
         }
@@ -333,14 +343,14 @@ internal sealed class LinkSplitCamera2D
         }
     }
 
-    private static void DrawVerticalSeamMask(float splitX, float outer, float angle)
+    private static void DrawVerticalSeamMask(float splitX, float outer, float angle, Color ink)
     {
         float halfH = Screen.height * 0.5f;
         float tan = Mathf.Tan(angle * Mathf.Deg2Rad);
         float pad = outer * 0.35f;
-        const int bands = 18;
+        const int bands = 36;
         float bandH = Screen.height / (float)bands;
-        GUI.color = LinkPalette.Ink;
+        GUI.color = ink;
         for (int i = 0; i < bands; i++)
         {
             float y0 = i * bandH;
@@ -352,7 +362,7 @@ internal sealed class LinkSplitCamera2D
         }
     }
 
-    private static void DrawGutterBar(Vector2 pivot, float length, float outer, float inner, float angle, bool horizontal)
+    private static void DrawGutterBar(Vector2 pivot, float length, float outer, float inner, float angle, bool horizontal, Color ink, Color paper)
     {
         Matrix4x4 saved = GUI.matrix;
         if (Mathf.Abs(angle) > 0.01f)
@@ -365,23 +375,23 @@ internal sealed class LinkSplitCamera2D
             ? new Rect(pivot.x - length * 0.5f, pivot.y - inner * 0.5f, length, inner)
             : new Rect(pivot.x - inner * 0.5f, pivot.y - length * 0.5f, inner, length);
 
-        GUI.color = LinkPalette.Ink;
+        GUI.color = ink;
         GUI.DrawTexture(outerRect, Texture2D.whiteTexture);
-        GUI.color = LinkPalette.Paper;
+        GUI.color = paper;
         GUI.DrawTexture(innerRect, Texture2D.whiteTexture);
         GUI.matrix = saved;
     }
 
-    private static void DrawInsetFrame(Rect pixelRect, float scale)
+    private static void DrawInsetFrame(Rect pixelRect, float scale, Color ink, Color paper)
     {
         Rect inset = new Rect(pixelRect.x, Screen.height - pixelRect.yMax, pixelRect.width, pixelRect.height);
         float outer = Mathf.Max(6f, 10f * scale);
         float mid = Mathf.Max(3f, 5f * scale);
         float edge = Mathf.Max(2f, 2.5f * scale);
 
-        DrawBorder(inset, outer, LinkPalette.Ink);
-        DrawBorder(inset, outer - edge, LinkPalette.Paper);
-        DrawBorder(inset, Mathf.Max(1.5f, outer - edge - mid), LinkPalette.Ink);
+        DrawBorder(inset, outer, ink);
+        DrawBorder(inset, outer - edge, paper);
+        DrawBorder(inset, Mathf.Max(1.5f, outer - edge - mid), ink);
     }
 
     private static void DrawBorder(Rect r, float thickness, Color color)
@@ -393,7 +403,7 @@ internal sealed class LinkSplitCamera2D
         GUI.DrawTexture(new Rect(r.xMax, r.y, thickness, r.height), Texture2D.whiteTexture);
     }
 
-    private void DrawNarration(LinkUIStyle uiStyle, Vector2 topLeft, float scale)
+    private void DrawNarration(LinkUIStyle uiStyle, Vector2 topLeft, float scale, Color ink, Color paper)
     {
         uiStyle.InitLettering();
         uiStyle.EnsureMenuArt();
@@ -421,9 +431,9 @@ internal sealed class LinkSplitCamera2D
             * Matrix4x4.Translate(new Vector3(-center.x, -center.y, 0f));
 
         float pad = 4f * scale;
-        GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, fadeOut);
+        GUI.color = LinkPalette.WithAlpha(ink, fadeOut);
         GUI.DrawTexture(new Rect(rect.x - pad, rect.y - pad, rect.width + pad * 2f, rect.height + pad * 2f), uiStyle.Shard);
-        GUI.color = LinkPalette.WithAlpha(LinkPalette.Paper, fadeOut);
+        GUI.color = LinkPalette.WithAlpha(paper, fadeOut);
         GUI.DrawTexture(rect, uiStyle.Shard);
 
         GUIStyle label = uiStyle.Label;
@@ -431,7 +441,7 @@ internal sealed class LinkSplitCamera2D
         int oldSize = label.fontSize;
         label.fontStyle = FontStyle.Bold;
         label.fontSize = Mathf.Max(1, Mathf.RoundToInt(19f * scale));
-        GUI.color = LinkPalette.WithAlpha(LinkPalette.Ink, fadeOut);
+        GUI.color = LinkPalette.WithAlpha(ink, fadeOut);
         GUI.Label(rect, narration, label);
         label.fontStyle = oldStyle;
         label.fontSize = oldSize;
@@ -439,8 +449,38 @@ internal sealed class LinkSplitCamera2D
         GUI.matrix = saved;
     }
 
+    private void OnCameraPreCull(Camera cam)
+    {
+        if (primary == null)
+        {
+            if (subscribedPreCull)
+            {
+                Camera.onPreCull -= OnCameraPreCull;
+                subscribedPreCull = false;
+            }
+            return;
+        }
+        if (cam == null)
+            return;
+        if (cam == primary || (secondary != null && cam == secondary))
+        {
+            Rect r = cam.rect;
+            Shader.SetGlobalVector(SkyViewportId, new Vector4(r.x, r.y, r.width, r.height));
+        }
+        else
+        {
+            Shader.SetGlobalVector(SkyViewportId, FullViewport);
+        }
+    }
+
     public void Restore()
     {
+        if (subscribedPreCull)
+        {
+            Camera.onPreCull -= OnCameraPreCull;
+            subscribedPreCull = false;
+        }
+        Shader.SetGlobalVector(SkyViewportId, FullViewport);
         LinkPrintPass.ClearImpact();
         if (ownsPrimaryPass && primaryPass != null) Object.Destroy(primaryPass);
         if (secondaryPass != null) Object.Destroy(secondaryPass);

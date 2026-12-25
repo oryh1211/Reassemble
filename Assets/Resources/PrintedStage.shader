@@ -28,6 +28,7 @@ Shader "Wuti/PrintedStage"
  float _Chapter,_Kind,_Style,_DotScale,_Tension,_SafeMode;
  float4 _Sky;
  float4 _Ink,_Paper,_Accent,_Accent2;
+ float4 _LinkSkyViewport;
  #define black (_Ink.rgb)
  #define milk (_Paper.rgb)
  #define scarlet (_Accent.rgb)
@@ -55,25 +56,36 @@ Shader "Wuti/PrintedStage"
  float4 sky(float2 world){
     float2 cam=_WorldSpaceCameraPos.xy;
     float2 q=(world-cam)*.5/unity_OrthoParams.xy+.5;
-    float2 p=(q-.5)*float2(unity_OrthoParams.x/unity_OrthoParams.y,1);
+    float aspect=unity_OrthoParams.x/max(0.001,unity_OrthoParams.y);
+    float2 p=(q-.5)*float2(aspect,1);
+    float4 vp=(_LinkSkyViewport.z>0.001 && _LinkSkyViewport.w>0.001) ? _LinkSkyViewport : float4(0,0,1,1);
+    float2 fullQ=vp.xy+q*vp.zw;
+    bool isInset=(vp.z<0.45 && vp.w<0.45);
     float2 grid=p*59;
     float3 hue=LinearToGammaSpace(_Sky.rgb);
     float3 tone=lerp(black,hue,.37);
     float3 c=lerp(milk,hue,smoothstep(.15,.94,q.y)*.88+.09);
-    float2 sun=p-float2(-.42+.15*fmod(_Chapter,3)-.009*cam.x,.21+.055*sin(_Chapter*2));
+    float2 sunOffset=float2(-.42+.15*fmod(_Chapter,3)-.009*cam.x,.21+.055*sin(_Chapter*2));
     if(_Chapter>=9 && _Chapter<=18){
         float dusk=(_Chapter==10 || _Chapter==13) ? 1-fmod(_Chapter,2) : fmod(_Chapter,2);
-        sun=p-float2(lerp(.22,-.22,dusk)-.003*cam.x,.23+.055*cos(_Chapter));
+        sunOffset=float2(lerp(.22,-.22,dusk)-.003*cam.x,.23+.055*cos(_Chapter));
     }
-    if(_Chapter==0) sun+=float2(.146,-.094);
-    if(_Chapter==5) sun+=float2(.25,-.09);
+    if(_Chapter==0) sunOffset-=float2(.146,-.094);
+    if(_Chapter==5) sunOffset-=float2(.25,-.09);
     float radius=.126+.022*cos(_Chapter);
+    if(!isInset){
+        float halfAspect=aspect*0.5;
+        float minSunX=-(halfAspect-radius-0.06);
+        float maxSunX=halfAspect-radius-0.14;
+        if(maxSunX>minSunX) sunOffset.x=clamp(sunOffset.x,minSunX,maxSunX);
+    }
+    float2 sun=p-sunOffset;
     float tensionDrive=saturate((_Tension-.35)/.65);
     float fullFx=1.0-step(.5,_SafeMode);
 
     // Plate 4: Cool-white streamlined future replaces the print sky entirely.
     UNITY_BRANCH if(_Style>3.5){
-        float3 cyberCol=styleCyberSky(p,q,cam,sun,radius,_Accent2.rgb);
+        float3 cyberCol=styleCyberSky(p,q,fullQ,isInset,cam,sun,radius,_Accent2.rgb);
         if(tensionDrive>.001){
             float scanBoost=step(.72,frac(q.y*135.0))*fullFx;
             cyberCol=lerp(cyberCol,lerp(milk,scarlet,.38),tensionDrive*(.18+.16*scanBoost));
@@ -161,27 +173,27 @@ Shader "Wuti/PrintedStage"
         c=lerp(preCity,lerp(c,milk,.24),.56);
     }
 
-    // Accent corner, ink separator and tapered speed lines.
-    float cut=q.x+.29*q.y+.028*sin(_Chapter*2)-(_Chapter==8?.094:0);
-    if(_Style>2.5 && _Style<3.5) cut+=abs(frac(q.y*16.0)-.5)*.022;
-    if(cut>1.10) {
+    // Accent corner, ink separator and tapered speed lines (anchored to full-screen UV, hidden in inset PiP).
+    float cut=fullQ.x+.29*fullQ.y+.028*sin(_Chapter*2)-(_Chapter==8?.045:0);
+    if(_Style>2.5 && _Style<3.5) cut+=abs(frac(fullQ.y*16.0)-.5)*.022;
+    if(!isInset && cut>1.145) {
         UNITY_BRANCH if(_Style>1.5 && _Style<2.5){
             float3 washCorner=lerp(c,lerp(milk,scarlet,.55),.62);
-            c=cut<1.108 ? lerp(c,black,.48) : washCorner;
+            c=cut<1.153 ? lerp(c,black,.48) : washCorner;
         }else if(_Style>2.5 && _Style<3.5){
             float3 punkRed=lerp(scarlet,black,.32*dots(grid*.50,.32));
-            c=cut<1.114 ? black : cut<1.124 ? milk : punkRed;
+            c=cut<1.159 ? black : cut<1.169 ? milk : punkRed;
         }else{
             float3 red=lerp(scarlet,black,.24*dots(grid*.73*max(.4,_DotScale),.28));
-            c=cut<1.111 ? black : cut<1.118 ? milk : red;
+            c=cut<1.156 ? black : cut<1.163 ? milk : red;
         }
     }
-    float slash=q.x+.61*q.y;
-    if(_Style<1.5 || _Style>2.5){
-        if(q.x>.57 && q.y>.78 && abs(slash-1.49)<.007*saturate((q.y-.78)*6)) c=black;
-        if(q.x>.57 && q.y>.84 && abs(slash-1.51)<.004) c=milk;
+    float slash=fullQ.x+.61*fullQ.y;
+    if(!isInset && (_Style<1.5 || _Style>2.5)){
+        if(fullQ.x>.61 && fullQ.y>.79 && abs(slash-1.535)<.007*saturate((fullQ.y-.79)*6)) c=black;
+        if(fullQ.x>.61 && fullQ.y>.84 && abs(slash-1.555)<.004) c=milk;
     }
-    if(q.y<.10+.025*q.x+.008*sin(q.x*17)){
+    if(!isInset && fullQ.y<.10+.025*fullQ.x+.008*sin(fullQ.x*17)){
        UNITY_BRANCH if(_Style>1.5 && _Style<2.5)
            c=lerp(c,lerp(milk,_Accent2.rgb,.45),.55);
        else

@@ -6,7 +6,7 @@ Shader "Wuti/InkSprite"
         _Ink ("Ink", Vector) = (.059, .059, .082, 1)
         _Paper ("Paper", Vector) = (1, .98, .91, 1)
         _Accent ("Accent", Vector) = (.878, .169, .212, 1)
-        _DotFreq ("Dot Frequency", Float) = 95
+        _DotFreq ("Dot Frequency", Float) = 150
     }
     SubShader
     {
@@ -67,12 +67,12 @@ Shader "Wuti/InkSprite"
                 float lit = saturate(0.35 + i.rel.y * 0.65 - i.rel.x * 0.65);
                 float luma = dot(baseCol, float3(0.299, 0.587, 0.114));
                 float isColored = smoothstep(0.14, 0.28, luma);
-                float inkDot = printDot(smoothstep(0.38, 0.95, lit) * 0.29, dotDist);
-                float3 dark = lerp(baseCol, _Paper.rgb, 0.26 * inkDot);
+                float inkDot = printDot(smoothstep(0.58, 0.96, lit) * 0.24, dotDist);
+                float3 dark = lerp(baseCol, _Paper.rgb, 0.15 * inkDot);
                 float shDot = printDot(smoothstep(0.60, 0.08, lit) * 0.34, dotDist);
                 float hiDot = printDot(smoothstep(0.54, 0.95, lit) * 0.26, dotDist);
-                float3 colored = lerp(baseCol, _Ink.rgb, 0.55 * shDot);
-                colored = lerp(colored, _Paper.rgb, 0.36 * hiDot);
+                float3 colored = lerp(baseCol, _Ink.rgb, 0.42 * shDot);
+                colored = lerp(colored, _Paper.rgb, 0.28 * hiDot);
                 float3 col = lerp(dark, colored, isColored);
                 return float4(GammaToLinearSpace(col), alpha);
             }

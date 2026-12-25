@@ -154,7 +154,7 @@ float3 styleCollageSky(float2 p, float2 q, float2 cam, float2 sun, float radius,
 }
 
 // Plate 4: Cyber (Restrained Cool-White Streamlined Future) — ceramic white, micro-scanlines, curved towers & monorail.
-float3 styleCyberSky(float2 p, float2 q, float2 cam, float2 sun, float radius, float3 accent2)
+float3 styleCyberSky(float2 p, float2 q, float2 fullQ, bool isInset, float2 cam, float2 sun, float radius, float3 accent2)
 {
     // Calm luminous ceramic-white sky gradient (cool ice tint near top)
     float3 topWhite = lerp(milk, accent2, 0.42);
@@ -230,17 +230,17 @@ float3 styleCyberSky(float2 p, float2 q, float2 cam, float2 sun, float radius, f
     c = lerp(c, scarlet, trainStripe * 0.75);
 
     // Restrained sleek diagonal architectural fin on top-right with single surgical ice-cyan line
-    float cut = q.x + 0.29 * q.y;
-    if (cut > 1.11)
+    float cut = fullQ.x + 0.29 * fullQ.y;
+    if (!isInset && cut > 1.145)
     {
         float3 fin = lerp(milk, accent2, 0.32);
-        c = cut < 1.118 ? lerp(accent2, black, 0.55)
-          : cut < 1.126 ? scarlet
+        c = cut < 1.153 ? lerp(accent2, black, 0.55)
+          : cut < 1.161 ? scarlet
           : fin;
     }
 
     // Clean bright lower horizon band (no dark comic blotch at bottom)
-    if (q.y < 0.09)
+    if (!isInset && fullQ.y < 0.09)
         c = lerp(c, lerp(milk, accent2, 0.50), 0.75);
 
     return c;
