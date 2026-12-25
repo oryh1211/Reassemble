@@ -54,7 +54,11 @@ internal sealed class LinkComicArt
         })
         {
             var obj = stage.Find(name);
-            if (obj) contours.Add(new Contour(obj.GetComponent<SpriteRenderer>(), name == "Tether Switch" ? .062f : .035f, true));
+            if (!obj) continue;
+            var face = obj.GetComponent<SpriteRenderer>();
+            if (Materials.Mechanism && face && (name is "Tether Switch" or "Pad WASD" or "Pad arrows" or "Takeoff"))
+                face.sharedMaterial = Materials.Mechanism;
+            contours.Add(new Contour(face, name == "Tether Switch" ? .062f : .035f, true));
         }
 
         // The tutorial marker is created later. Reserve its edges before the first Sync.
@@ -73,7 +77,9 @@ internal sealed class LinkComicArt
             var icon = level.Find("Tutorial mechanism");
             if (icon)
             {
-                tutorialContour.Attach(icon.GetComponent<SpriteRenderer>());
+                var face = icon.GetComponent<SpriteRenderer>();
+                if (Materials.Mechanism && face) face.sharedMaterial = Materials.Mechanism;
+                tutorialContour.Attach(face);
                 lateIcon = true;
             }
         }

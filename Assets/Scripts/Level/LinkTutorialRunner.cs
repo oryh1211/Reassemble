@@ -71,6 +71,7 @@ internal sealed class LinkTutorialRunner
 
     internal void MarkSpringReadyVisual()
     {
+        if (!springReady) LinkStageMaterials.SetMechanism(switchArt, true, pulse: true);
         springCharging = false;
         springReady = true;
         if (switchArt) switchArt.color = ActivePlate.MechanismLive;
@@ -136,6 +137,7 @@ internal sealed class LinkTutorialRunner
         Place(tunnel, 5.9f, 1.55f, 2.8f, 0.76f);
         Place(switchZone.transform, target.x, target.y, 1.05f, 1.05f);
         ConfigureSwitch(tut != null ? tut.SwitchMode : LinkSwitchMode.Standard);
+        LinkStageMaterials.SetMechanism(switchArt, false, tut?.SwitchMode == LinkSwitchMode.Spring ? 0 : 1);
         Place(hazardZone.transform, edge + gap / 2f, -1.22f, gap, 2f);
         Place(finishZone.transform, exitX, 1.1f, 2.6f, 2.2f);
         Place(root.Find("Exit Marker Left"), exitX - 1.3f, 1.1f, 0.1f, 2.2f);
@@ -147,6 +149,7 @@ internal sealed class LinkTutorialRunner
         for (int i = 0; i < 2; i++)
         {
             pads[i].gameObject.SetActive(showPads);
+            LinkStageMaterials.SetMechanism(pads[i], false, 2 + i, Required(spec) == LinkForm.Vertical);
             if (showPads)
                 Place(pads[i].transform, PadX(spec, i), 0.055f, 1.5f, 0.11f);
         }
@@ -188,6 +191,7 @@ internal sealed class LinkTutorialRunner
                 springCharging = spring.Active;
                 LinkStylePlate plate = ActivePlate;
                 switchArt.color = springCharging ? plate.MechanismCharging : plate.MechanismLive;
+                LinkStageMaterials.SetMechanism(switchArt, true, switchMode == LinkSwitchMode.Spring ? 0 : 1, pulse: true);
             }
         }
 
@@ -203,6 +207,8 @@ internal sealed class LinkTutorialRunner
                 {
                     bool seated = bodies.Form == required && bodies.IsGrounded(i) &&
                         Mathf.Abs(bodies.Body(i).position.x + bodies.LateralOffset(i) - PadX(spec, i)) <= .75f;
+                    if (seated != padSeated[i])
+                        LinkStageMaterials.SetMechanism(pads[i], seated, 2 + i, required == LinkForm.Vertical, pulse: seated);
                     padSeated[i] = seated;
                     pads[i].color = seated ? plate.MechanismLive : (i == 0 ? plate.SplitPadA : plate.SplitPadB);
                     both &= seated;
@@ -211,7 +217,11 @@ internal sealed class LinkTutorialRunner
             if (both && tut != null && tut.HasWaistRelay && !tunnelDone)
             {
                 tunnelDone = true;
-                for (int i = 0; i < 2; i++) Place(pads[i].transform, PadX(spec, i), 0.055f, 1.5f, 0.11f);
+                for (int i = 0; i < 2; i++)
+                {
+                    Place(pads[i].transform, PadX(spec, i), 0.055f, 1.5f, 0.11f);
+                    LinkStageMaterials.SetMechanism(pads[i], padSeated[i], 2 + i, Required(spec) == LinkForm.Vertical);
+                }
             }
             else if (both && (switchMode != LinkSwitchMode.Spring || spring.Ready))
             {

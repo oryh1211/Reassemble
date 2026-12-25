@@ -52,6 +52,7 @@ internal sealed class LinkAnchorMechanism2D
         waitForReturn = true;
         released = swinging = pulling = false;
         Activated = Traversed;
+        LinkStageMaterials.SetMechanism(face, Traversed, reset: true);
         if (face) face.color = Traversed ? ActiveColor : IdleColor;
     }
 
@@ -97,6 +98,7 @@ internal sealed class LinkAnchorMechanism2D
             if (!tethers.PinPart(part, target, fitRopeToPin: true)) continue;
 
             Activated = true;
+            LinkStageMaterials.SetMechanism(face, true, pulse: true);
             if (face) face.color = ActiveColor;
             pinnedPart = part;
             lastPinnedPart = part;

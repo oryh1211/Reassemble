@@ -90,6 +90,7 @@ public sealed class LinkMapItem : MonoBehaviour
         if (!active || holdSeconds <= 0f || holdRemaining <= 0f || !face || !face.enabled) return;
         LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
         float ratio = Mathf.Clamp01(holdRemaining / holdSeconds);
+        ApplyMechanismBlock(drain: 1f - ratio);
         face.color = ratio < .35f
             ? Color.Lerp(plate.MechanismLive, plate.MechanismCharging, Mathf.PingPong(Time.time * 8f, 1f))
             : Color.Lerp(plate.MechanismReady, plate.MechanismLive, .45f + .55f * ratio);
@@ -128,13 +129,26 @@ public sealed class LinkMapItem : MonoBehaviour
     internal bool Over(Collider2D other) => zone && zone.enabled && other.enabled && zone.Distance(other).isOverlapped;
     internal bool Touch(LinkBody2D b) => Over(b.Collider(0)) || (b.IsSplit && Over(b.Collider(1)));
 
+    private void ApplyMechanismBlock(bool triggerPulse = false, float drain = 0f, bool reset = false)
+    {
+        if (!face || !LinkStageMaterials.IsMechanism(kind)) return;
+        int badge = kind switch
+        {
+            LinkPiece.Square => 1,
+            LinkPiece.SplitPad => owner == 0 ? 2 : 3,
+            LinkPiece.PressurePlate => 4,
+            _ => 0
+        };
+        LinkStageMaterials.SetMechanism(face, active || (!reset && device?.Attached == true),
+            badge, form == LinkForm.Vertical, drain, triggerPulse, reset);
+    }
+
     internal void Signal(bool value)
     {
+        bool changed = active != value;
         active = value;
-        if (!face) return;
-        if (kind == LinkPiece.Floor || kind == LinkPiece.MovingPlatform || kind == LinkPiece.Gate ||
-            kind == LinkPiece.Hazard || kind == LinkPiece.Exit || kind == LinkPiece.SpawnPoint || kind == LinkPiece.CameraZone)
-            return;
+        if (!face || !LinkStageMaterials.IsMechanism(kind)) return;
+        if (changed) ApplyMechanismBlock(triggerPulse: value);
         LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
         face.color = value ? plate.MechanismLive : tint;
     }
@@ -169,6 +183,8 @@ public sealed class LinkMapItem : MonoBehaviour
                 break;
         }
 
+        ApplyMechanismBlock(drain: active && holdSeconds > 0f && holdRemaining > 0f
+            ? 1f - Mathf.Clamp01(holdRemaining / holdSeconds) : 0f);
         SpriteRenderer[] renderers = childRenderers ?? GetComponentsInChildren<SpriteRenderer>(true);
         for (int i = 0; i < renderers.Length; i++)
         {
@@ -219,6 +235,7 @@ public sealed class LinkMapItem : MonoBehaviour
                 Signal(saved);
                 break;
         }
+        ApplyMechanismBlock(reset: true);
     }
 
     internal void SnapPlatformToEndIfPowered() => platformController?.SnapToEndIfPowered(this);

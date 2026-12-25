@@ -1,12 +1,13 @@
 using UnityEngine;
 
-// Centralizes the four PrintedStage shader materials so neither LinkComicArt nor prefab runners steal materials via transform.Find.
+// Shared runtime materials for the scene and prefab maps.
 internal sealed class LinkStageMaterials
 {
     internal Material Sky { get; }
     internal Material Floor { get; }
     internal Material Gate { get; }
     internal Material Hazard { get; }
+    internal Material Mechanism { get; }
     internal bool Supported => Sky != null;
 
     private int lastChapter = -1;
@@ -33,6 +34,12 @@ internal sealed class LinkStageMaterials
         Floor = Create(shader, 1f);
         Gate = Create(shader, 2f);
         Hazard = Create(shader, 3f);
+        Shader mechanism = Resources.Load<Shader>("PrintedMechanism");
+        if (mechanism && mechanism.isSupported)
+        {
+            Mechanism = new Material(mechanism);
+            ApplyPlate(Mechanism, LinkStylePlate.Current ?? LinkStylePlate.Print);
+        }
     }
 
     private static Material Create(Shader shader, float kind)
@@ -64,6 +71,7 @@ internal sealed class LinkStageMaterials
             ApplyPlate(Floor, plate);
             ApplyPlate(Gate, plate);
             ApplyPlate(Hazard, plate);
+            ApplyPlate(Mechanism, plate);
         }
         Sky.SetColor(SkyId, skyColor);
     }
@@ -101,9 +109,38 @@ internal sealed class LinkStageMaterials
         mat.SetFloat(DotScaleId, plate.DotScale);
     }
 
+    internal static bool IsMechanism(LinkPiece kind) => kind is
+        LinkPiece.Square or LinkPiece.Diamond or LinkPiece.Hexagon or LinkPiece.Circle or
+        LinkPiece.Triangle or LinkPiece.PressurePlate or LinkPiece.SplitPad or
+        LinkPiece.Takeoff or LinkPiece.Checkpoint;
+
+    // Renderer copies the block. Read it back before each write to retain other overrides.
+    private static MaterialPropertyBlock block;
+    private static readonly int Pulse = Shader.PropertyToID("_PulseTime");
+    private static readonly int Drain = Shader.PropertyToID("_Drain");
+    private static readonly int Badge = Shader.PropertyToID("_BadgeType");
+    private static readonly int State = Shader.PropertyToID("_BadgeState");
+    private static readonly int Axis = Shader.PropertyToID("_PadAxis");
+
+    internal static void SetMechanism(SpriteRenderer face, bool active, int badge = 0,
+        bool vertical = false, float drain = 0f, bool pulse = false, bool reset = false)
+    {
+        if (!face) return;
+        block ??= new MaterialPropertyBlock();
+        face.GetPropertyBlock(block);
+        block.SetFloat(Badge, badge);
+        block.SetFloat(State, active ? 1f : 0f);
+        block.SetFloat(Axis, vertical ? 1f : 0f);
+        block.SetFloat(Drain, drain);
+        if (reset || !active) block.SetFloat(Pulse, -10f);
+        else if (pulse) block.SetFloat(Pulse, Time.timeSinceLevelLoad);
+        face.SetPropertyBlock(block);
+    }
+
     internal void ApplyToMapItem(LinkMapItem item)
     {
         if (!Supported || !item || !item.face) return;
+        if (Mechanism && IsMechanism(item.kind)) item.face.sharedMaterial = Mechanism;
         switch (item.kind)
         {
             case LinkPiece.Floor:
@@ -125,5 +162,6 @@ internal sealed class LinkStageMaterials
         if (Floor) Object.Destroy(Floor);
         if (Gate) Object.Destroy(Gate);
         if (Hazard) Object.Destroy(Hazard);
+        if (Mechanism) Object.Destroy(Mechanism);
     }
 }

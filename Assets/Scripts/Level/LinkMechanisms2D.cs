@@ -62,6 +62,7 @@ internal sealed class LinkMechanisms2D
         }
         anchor.Reset(kind, face);
         marker.transform.localPosition = Target;
+        LinkStageMaterials.SetMechanism(face, false);
         if (!sprite || sprite.name != "Mechanism " + kind) DrawSymbol();
         face.color = (LinkStylePlate.Current ?? LinkStylePlate.Print).MechanismReady;
         marker.SetActive(true);
@@ -107,7 +108,9 @@ internal sealed class LinkMechanisms2D
         if (Kind == LinkMechanismKind.None) return;
         if (Kind == LinkMechanismKind.Extender)
         {
+            bool wasActive = extender.Activated;
             extender.TryActivate(bodies, tethers, zone, face, Accepts, allowWhileSplit: piece != null);
+            if (!wasActive && extender.Activated) LinkStageMaterials.SetMechanism(face, true, pulse: true);
             return;
         }
         anchor.Detect(bodies, tethers, zone, Target, Edge, Gap, piece, Accepts);

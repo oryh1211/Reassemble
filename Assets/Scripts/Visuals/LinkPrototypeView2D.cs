@@ -70,8 +70,8 @@ internal sealed class LinkPrototypeView2D
             Vector2 anchorA = a + bodies.RopeOffset(0);
             Vector2 anchorB = b + bodies.RopeOffset(1);
             float tension = Mathf.InverseLerp(slack, limit, (anchorB - anchorA).magnitude);
-            bodyRope.Draw(anchorA, anchorB, 0.046f, tension,
-                Color.Lerp(LinkPalette.Cobalt, LinkPalette.Scarlet, tension));
+            bodyRope.Draw(anchorA, anchorB, 0.056f, tension,
+                Color.Lerp(LinkPalette.Cobalt, (LinkStylePlate.Current ?? LinkStylePlate.Print).Accent, tension));
         }
         else bodyRope.Hide();
 
@@ -238,8 +238,8 @@ internal sealed class LinkPrototypeView2D
         internal void DrawPart(Vector2 from, Vector2 to, float maxLen, bool selected)
         {
             float tension = maxLen > 0.05f ? Mathf.InverseLerp(maxLen * 0.55f, maxLen, (to - from).magnitude) : 1f;
-            Draw(from, to, selected ? 0.04f : 0.025f, tension,
-                Color.Lerp(LinkPalette.InkSoft, LinkPalette.Scarlet, Mathf.SmoothStep(0.6f, 1f, tension)));
+            Draw(from, to, selected ? 0.056f : 0.036f, tension,
+                Color.Lerp(LinkPalette.InkSoft, (LinkStylePlate.Current ?? LinkStylePlate.Print).Accent, Mathf.SmoothStep(0.6f, 1f, tension)));
         }
 
         internal void Draw(Vector2 from, Vector2 to, float width, float tension, Color color)
@@ -264,7 +264,7 @@ internal sealed class LinkPrototypeView2D
             Vector3 shift = normal * (Mathf.Sign(jitter) * Mathf.Lerp(0.03f, 0.065f, Mathf.Abs(jitter)));
             for (int i = 0; i < points.Length; i++) points[i] += shift;
             float alpha = Mathf.Lerp(0.45f, 0.85f, (tension - 0.65f) / 0.35f);
-            Paint(fringe, width, LinkPalette.WithAlpha(LinkPalette.Scarlet, alpha));
+            Paint(fringe, width, LinkPalette.WithAlpha((LinkStylePlate.Current ?? LinkStylePlate.Print).Accent, alpha));
         }
 
         private void Paint(LineRenderer line, float width, Color color)

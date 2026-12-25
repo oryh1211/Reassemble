@@ -54,7 +54,20 @@ internal sealed partial class LinkUI
             GUI.DrawTexture(rect, Texture2D.whiteTexture);
         }
 
-        // A short ink shadow keeps the dashes readable against both sky and terrain.
+        private static void Track(Vector2 a, Vector2 b, float width, Color color)
+        {
+            Vector2 border = Vector2.one * width;
+            Block(new Rect(Vector2.Min(a,b) - border * .5f, Vector2.Max(a,b) - Vector2.Min(a,b) + border), color);
+        }
+
+        private void Node(Vector2 p, bool on, LinkStylePlate plate)
+        {
+            float r = Mathf.Clamp(unit * .066f, 3.5f, 6f);
+            Block(new Rect(p.x-r, p.y-r, 2*r, 2*r), plate.Ink);
+            r *= .56f;
+            Block(new Rect(p.x-r, p.y-r, 2*r, 2*r), on ? plate.MechanismLive : plate.Paper);
+        }
+
         private void Wire(Vector2 from, Vector2 to, bool on, float margin = .64f)
         {
             Vector2 a = ScreenPoint(from), b = ScreenPoint(to);
@@ -69,11 +82,28 @@ internal sealed partial class LinkUI
             Vector2 bend = new Vector2(Mathf.Lerp(a.x,b.x,.54f),a.y);
             Vector2 end = new Vector2(bend.x,b.y);
             float step = Mathf.Max(12,unit*.34f);
-            float offset = on ? Mathf.Repeat(Time.time * 1.65f,1) * step : 0;
-            if (a.y == b.y) { Segment(a,b,on,step,ref offset); return; }
-            Segment(a,bend,on,step,ref offset);
-            Segment(bend,end,on,step,ref offset);
-            Segment(end,b,on,step,ref offset);
+            float offset = on ? Mathf.Repeat(Time.time * 1.85f,1) * step : 0;
+            LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
+            float trackW = Mathf.Clamp(unit * .022f, 1.2f, 2.2f);
+            Color track = LinkPalette.WithAlpha(plate.Ink, on ? .82f : .36f);
+            if (a.y == b.y || a.x == b.x)
+            {
+                Track(a,b,trackW,track);
+                Segment(a,b,on,step,ref offset);
+            }
+            else
+            {
+                Track(a,bend,trackW,track);
+                Track(bend,end,trackW,track);
+                Track(end,b,trackW,track);
+                Segment(a,bend,on,step,ref offset);
+                Segment(bend,end,on,step,ref offset);
+                Segment(end,b,on,step,ref offset);
+                Node(bend,on,plate);
+                Node(end,on,plate);
+            }
+            Node(a,on,plate);
+            Node(b,on,plate);
         }
 
         private void Segment(Vector2 a, Vector2 b, bool on, float step, ref float offset)
@@ -81,10 +111,10 @@ internal sealed partial class LinkUI
             float length = Vector2.Distance(a,b);
             if (length < .01f) return;
             Vector2 dir = (b-a)/length;
-            float w = Mathf.Clamp(unit*.042f,1.6f,4);
+            float w = on ? Mathf.Clamp(unit*.054f,2.4f,5f) : Mathf.Clamp(unit*.042f,1.6f,4f);
             LinkStylePlate plate = LinkStylePlate.Current ?? LinkStylePlate.Print;
-            Color color = on ? plate.MechanismLive : LinkPalette.WithAlpha(plate.Paper, .78f);
-            Color outline = LinkPalette.WithAlpha(plate.Ink, .72f);
+            Color color = on ? plate.MechanismLive : LinkPalette.WithAlpha(plate.Paper, .86f);
+            Color outline = LinkPalette.WithAlpha(plate.Ink, on ? 1f : .85f);
             for (float i=offset-step; i<length; i+=step)
             {
                 float start = Mathf.Max(0,i), stop = Mathf.Min(length,i+step*.55f);
@@ -95,6 +125,11 @@ internal sealed partial class LinkUI
                 Rect r = new Rect(p-size*.5f,size);
                 Block(new Rect(r.x-1,r.y-1,r.width+2,r.height+2),outline);
                 Block(r,color);
+                if (on)
+                {
+                    Vector2 core = dir.x == 0 ? new Vector2(1f, size.y*.75f) : new Vector2(size.x*.75f, 1f);
+                    Block(new Rect(p-core*.5f,core),plate.Paper);
+                }
             }
             offset = Mathf.Repeat(offset-length,step);
         }
